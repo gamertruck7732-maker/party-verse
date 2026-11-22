@@ -1,0 +1,19 @@
+# Render Blueprint for PARTYVERSE (one Node web service: HTTP + WebSockets on the same port)
+services:
+  - type: web
+    name: partyverse
+    runtime: node
+    region: frankfurt          # same region as the Appwrite project
+    plan: free                 # free instances sleep after ~15 min idle; upgrade to "starter" to keep it always on
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: APPWRITE_ENDPOINT
+        value: https://fra.cloud.appwrite.io/v1
+      - key: APPWRITE_PROJECT_ID
+        value: 6b031a51002c29e9fa6c
+      - key: APPWRITE_API_KEY
+        sync: false            # secret: paste it in the Render dashboard when prompted

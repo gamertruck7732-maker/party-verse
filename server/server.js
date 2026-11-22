@@ -1,0 +1,456 @@
+// PARTYVERSE server: static files + WebSocket rooms, matchmaking and show logic.
+import 'dotenv/config';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { GAMES, planRound } from './games.js';
+import * as acct from './accounts.js';
+import { sanitizeAvatar, randomAvatar } from '../public/js/catalog.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(__dirname, '..');
+const PUBLIC = path.join(ROOT, 'public');
+const THREE_DIR = path.join(ROOT, 'node_modules', 'three', 'build');
+const ADDONS_DIR = path.join(ROOT, 'node_modules', 'three', 'examples', 'jsm');
+const PORT = Number(process.env.PORT) || 3000;
+
+const MAX_PLAYERS = 16;
+const SHOW_SIZE = 10;            // fill with bots up to this many contestants
+const QUICKPLAY_WAIT = 15000;    // public lobby countdown once a human is present
+const TICK_MS = 66;              // state broadcast rate (~15 Hz)
+const BOT_NAMES = ['Wobbles', 'Jellybean', 'Sprocket', 'Noodle', 'Pickles', 'Bubbles', 'Zippy', 'Gumdrop',
+  'Tofu', 'Dumpling', 'Biscuit', 'Waffles', 'Sir Bonk', 'Marbles', 'Pudding', 'Kazoo'];
+
+// ---------------- static file server ----------------
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+const server = http.createServer((req, res) => {
+  let url = decodeURIComponent(req.url.split('?')[0]);
+  if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
+  if (url === '/api/config') return json(res, acct.publicConfig());
+  if (url === '/api/leaderboard') return acct.leaderboard().then(d => json(res, d), (e) => json(res, { error: e.message }, 500));
+  let base = PUBLIC;
+  if (url.startsWith('/lib/three/')) { base = THREE_DIR; url = url.slice('/lib/three'.length); }
+  else if (url.startsWith('/lib/addons/')) { base = ADDONS_DIR; url = url.slice('/lib/addons'.length); }
+  if (url === '/') url = '/index.html';
+  const file = path.normalize(path.join(base, url));
+  if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  });
+});
+
+function json(res, data, code = 200) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+  res.end(JSON.stringify(data));
+}
+
+// ---------------- rooms ----------------
+const rooms = new Map();   // code -> Room
+let nextId = 1;
+
+const now = () => Date.now();
+const genCode = () => {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c;
+  do { c = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join(''); } while (rooms.has(c));
+  return c;
+};
+
+class Room {
+  constructor(isPublic) {
+    this.code = genCode();
+    this.isPublic = isPublic;
+    this.players = new Map();     // id -> player (humans + bots)
+    this.hostId = null;
+    this.state = 'lobby';         // lobby | intro | playing | results | podium
+    this.playlist = 'show';
+    this.fillBots = true;
+    this.autoStartAt = 0;
+    this.round = null;
+    this.show = null;
+    this.timers = [];
+    this.tick = setInterval(() => this.broadcastStates(), TICK_MS);
+    rooms.set(this.code, this);
+  }
+  humans() { return [...this.players.values()].filter(p => !p.bot); }
+  send(p, msg) { if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(msg)); }
+  broadcast(msg) { const s = JSON.stringify(msg); for (const p of this.humans()) if (p.ws.readyState === 1) p.ws.send(s); }
+  later(ms, fn) { const t = setTimeout(fn, ms); this.timers.push(t); return t; }
+  clearTimers() { this.timers.forEach(clearTimeout); this.timers = []; }
+
+  info() {
+    return {
+      t: 'room', code: this.code, public: this.isPublic, hostId: this.hostId, state: this.state,
+      playlist: this.playlist, fillBots: this.fillBots, autoStartAt: this.autoStartAt,
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, avatar: p.avatar, bot: !!p.bot, wins: p.wins || 0, level: p.user ? acct.levelOf(p.user) : 0, verified: !!p.user })),
+    };
+  }
+  sync() { this.broadcast(this.info()); }
+
+  add(p) {
+    p.room = this;
+    p.state = null;
+    this.players.set(p.id, p);
+    if (!this.hostId) this.hostId = p.id;
+    this.send(p, this.info());
+    this.broadcast({ t: 'chat', sys: true, text: `${p.name} joined` });
+    if (this.state === 'lobby') this.maybeAutoStart();
+    else if (this.round) this.send(p, this.roundIntroMsg()); // late joiner spectates
+    this.sync();
+  }
+
+  remove(p) {
+    this.players.delete(p.id);
+    if (this.round) {
+      const r = this.round.status.get(p.id);
+      if (r === 'alive') this.round.status.set(p.id, 'left');
+    }
+    if (this.humans().length === 0) return this.destroy();
+    if (this.hostId === p.id) {
+      this.hostId = this.humans()[0].id;
+      // bots follow the host
+      for (const b of this.players.values()) if (b.bot) b.owner = this.hostId;
+    }
+    this.broadcast({ t: 'chat', sys: true, text: `${p.name} left` });
+    this.sync();
+    if (this.round) this.checkRoundEnd();
+  }
+
+  destroy() {
+    this.clearTimers();
+    clearInterval(this.tick);
+    rooms.delete(this.code);
+  }
+
+  maybeAutoStart() {
+    if (!this.isPublic || this.state !== 'lobby') return;
+    const h = this.humans().length;
+    if (h === 0) return;
+    if (!this.autoStartAt) {
+      this.autoStartAt = now() + QUICKPLAY_WAIT;
+      this.later(QUICKPLAY_WAIT, () => { if (this.state === 'lobby') this.startShow(); });
+    }
+    if (h >= SHOW_SIZE && this.autoStartAt - now() > 4000) {
+      this.clearTimers();
+      this.autoStartAt = now() + 4000;
+      this.later(4000, () => { if (this.state === 'lobby') this.startShow(); });
+    }
+  }
+
+  // ---------- show flow ----------
+  startShow() {
+    if (this.state !== 'lobby') return;
+    this.clearTimers();
+    this.autoStartAt = 0;
+    // remove stale bots, add fresh ones
+    for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
+    const humans = this.humans();
+    if (this.fillBots) {
+      const need = Math.max(0, SHOW_SIZE - humans.length);
+      const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+      for (let i = 0; i < need; i++) {
+        const id = 'b' + (nextId++);
+        this.players.set(id, {
+          id, bot: true, owner: this.hostId, name: names[i % names.length],
+          avatar: randomAvatar(), skill: 0.6 + Math.random() * 0.4,
+        });
+      }
+    }
+    this.show = { alive: new Set(this.players.keys()), roundIndex: 0, played: [], maxRounds: 5 };
+    for (const p of humans) if (p.user) { p.user.shows++; acct.save(p.user); }
+    this.sync();
+    this.nextRound();
+  }
+
+  nextRound() {
+    const s = this.show;
+    // drop anyone who disconnected
+    for (const id of s.alive) if (!this.players.has(id)) s.alive.delete(id);
+    if (s.alive.size <= 1 && s.roundIndex > 0) return this.podium([...s.alive][0]);
+    if (s.alive.size === 0) return this.toLobby();
+    const plan = planRound({ roundIndex: s.roundIndex, aliveCount: s.alive.size, maxRounds: s.maxRounds, played: s.played, playlist: this.playlist });
+    const g = GAMES[plan.game];
+    s.played.push(plan.game);
+    const startAt = now() + 6500;
+    this.round = {
+      index: s.roundIndex, game: plan.game, type: g.type, final: plan.final, qualify: plan.qualify,
+      seed: Math.floor(Math.random() * 1e9), startAt, endAt: startAt + g.duration * 1000,
+      participants: [...s.alive], status: new Map([...s.alive].map(id => [id, 'alive'])),
+      finishOrder: [], outOrder: [], tiles: new Map(), ended: false,
+    };
+    this.state = 'intro';
+    this.broadcast(this.roundIntroMsg());
+    this.sync();
+    this.later(startAt - now(), () => { this.state = 'playing'; this.sync(); });
+    this.later(this.round.endAt - now(), () => this.endRound('time'));
+  }
+
+  roundIntroMsg() {
+    const r = this.round;
+    return {
+      t: 'roundIntro', game: r.game, type: r.type, final: r.final, qualify: r.qualify, seed: r.seed,
+      round: r.index + 1, startAt: r.startAt, endAt: r.endAt, participants: r.participants,
+      playlist: this.playlist,
+      bots: r.participants.filter(id => this.players.get(id)?.bot).map(id => ({ id, skill: this.players.get(id).skill })),
+      tiles: [...r.tiles.entries()],
+      status: [...r.status.entries()],
+    };
+  }
+
+  aliveIds() { return [...this.round.status].filter(([, s]) => s === 'alive').map(([id]) => id); }
+
+  onFinish(id) {
+    const r = this.round;
+    if (!r || r.ended || this.state !== 'playing' || r.type !== 'race' || r.status.get(id) !== 'alive') return;
+    r.status.set(id, 'finished');
+    r.finishOrder.push(id);
+    this.broadcast({ t: 'finished', id, place: r.finishOrder.length });
+    this.checkRoundEnd();
+  }
+
+  onOut(id) {
+    const r = this.round;
+    if (!r || r.ended || this.state !== 'playing' || r.type !== 'survival' || r.status.get(id) !== 'alive') return;
+    r.status.set(id, 'out');
+    r.outOrder.push(id);
+    this.broadcast({ t: 'out', id, alive: this.aliveIds().length });
+    this.checkRoundEnd();
+  }
+
+  checkRoundEnd() {
+    const r = this.round;
+    if (!r || r.ended) return;
+    if (r.type === 'race') {
+      const stillRacing = this.aliveIds().length;
+      if (r.finishOrder.length >= r.qualify || stillRacing === 0) this.endRound('done');
+    } else {
+      if (this.aliveIds().length <= r.qualify) this.endRound('done');
+    }
+  }
+
+  endRound(reason) {
+    const r = this.round;
+    if (!r || r.ended) return;
+    r.ended = true;
+    this.clearTimers();
+    let qualified;
+    if (r.type === 'race') qualified = r.finishOrder.slice(0, r.qualify);
+    else qualified = this.aliveIds();
+    qualified = qualified.filter(id => this.players.has(id));
+    const eliminated = r.participants.filter(id => !qualified.includes(id));
+    this.show.alive = new Set(qualified);
+    this.show.roundIndex++;
+    this.state = 'results';
+    this.broadcast({ t: 'roundEnd', reason, qualified, eliminated, game: r.game });
+    for (const id of r.participants) {
+      const p = this.players.get(id);
+      if (!p || p.bot || !p.user) continue;
+      p.user.rounds++;
+      const keys = ['playRound'];
+      if (qualified.includes(id)) { keys.push('qualify'); p.user.qualified++; }
+      this.reward(p, keys);
+    }
+    this.sync();
+    this.later(5500, () => {
+      if (r.final || qualified.length <= 1) {
+        // race finals crown the first finisher; survival finals the last standing
+        this.podium(qualified[0]);
+      } else this.nextRound();
+    });
+  }
+
+  podium(winnerId) {
+    this.clearTimers();
+    this.round = null;
+    this.state = 'podium';
+    const w = this.players.get(winnerId);
+    if (w) w.wins = (w.wins || 0) + 1;
+    if (w && w.user) { w.user.wins++; this.reward(w, ['winShow']); }
+    this.broadcast({ t: 'podium', winner: winnerId || null, name: w ? w.name : null });
+    this.sync();
+    this.later(7000, () => this.toLobby());
+  }
+
+  toLobby() {
+    this.clearTimers();
+    this.round = null;
+    this.show = null;
+    this.state = 'lobby';
+    for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
+    this.broadcast({ t: 'lobby' });
+    this.sync();
+    this.maybeAutoStart();
+  }
+
+  reward(p, keys) {
+    const r = acct.award(p.user, keys);
+    this.send(p, { t: 'reward', ...r, profile: acct.publicProfile(p.user) });
+    if (r.levelUp) this.sync();
+  }
+
+  // ---------- realtime ----------
+  broadcastStates() {
+    if (this.players.size === 0) return;
+    const list = [];
+    for (const p of this.players.values()) if (p.state) list.push([p.id, ...p.state]);
+    if (list.length) this.broadcast({ t: 's', l: list, n: now() });
+  }
+}
+
+// ---------------- connections ----------------
+const wss = new WebSocketServer({ server, path: '/ws' });
+const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
+
+wss.on('connection', (ws) => {
+  const p = { id: 'p' + (nextId++), ws, name: 'Player', avatar: randomAvatar(), room: null, wins: 0, user: null };
+  const sendMe = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+  const sendProfile = () => sendMe({ t: 'profile', profile: acct.publicProfile(p.user), avatar: p.avatar });
+  ws.send(JSON.stringify({ t: 'welcome', id: p.id }));
+
+  const owns = (id) => {
+    if (id === p.id) return true;
+    const b = p.room?.players.get(id);
+    return !!(b && b.bot && b.owner === p.id);
+  };
+
+  ws.player = p;
+  ws.on('message', (raw) => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    const room = p.room;
+    switch (m.t) {
+      case 'ping': ws.send(JSON.stringify({ t: 'pong', c: m.c, s: now() })); break;
+      case 'hello':
+        if (!p.user) p.name = clean(m.name, 16) || 'Player';          // signed-in players use their account name
+        if (m.avatar) p.avatar = sanitizeAvatar(m.avatar, acct.access(p.user));
+        if (room) room.sync();
+        break;
+      case 'auth': {
+        if (!acct.enabled) return sendMe({ t: 'error', text: 'Accounts are not configured on this server' });
+        acct.verifyJWT(m.jwt).then(async (user) => {
+          const { profile, rewards } = await acct.loadProfile(user);
+          // one live connection per account keeps coin/xp writes consistent
+          for (const c of wss.clients) if (c !== ws && c.player?.user?.id === user.$id) { c.player.user = null; c.send(JSON.stringify({ t: 'signedOutElsewhere' })); }
+          p.user = profile;
+          p.name = profile.username;
+          p.avatar = profile.avatar;
+          sendProfile();
+          if (rewards.length) sendMe({ t: 'reward', coins: rewards.reduce((a, r) => a + r.coins, 0), xp: 0, labels: rewards.map(r => r.label), levelUp: 0, profile: acct.publicProfile(profile) });
+          if (p.room) p.room.sync();
+        }).catch((e) => { console.error('[auth]', e.message); sendMe({ t: 'authFailed', text: 'Sign-in could not be verified' }); });
+        break;
+      }
+      case 'logout':
+        p.user = null;
+        p.avatar = sanitizeAvatar(m.avatar || p.avatar, acct.access(null));
+        sendProfile();
+        if (room) room.sync();
+        break;
+      case 'saveAvatar':
+        p.avatar = sanitizeAvatar(m.avatar, acct.access(p.user));
+        if (p.user) { p.user.avatar = p.avatar; acct.save(p.user); }
+        sendProfile();
+        if (room) room.sync();
+        break;
+      case 'buy': {
+        if (!p.user) return sendMe({ t: 'error', text: 'Sign in to buy items' });
+        const err = acct.buy(p.user, String(m.slot), String(m.id));
+        if (err) return sendMe({ t: 'error', text: err });
+        sendMe({ t: 'bought', slot: m.slot, id: m.id });
+        sendProfile();
+        break;
+      }
+      case 'rename':
+        if (!p.user) break;
+        p.user.username = clean(m.name, 16) || p.user.username;
+        p.name = p.user.username;
+        acct.save(p.user);
+        sendProfile();
+        if (room) room.sync();
+        break;
+      case 'quick': {
+        if (room) room.remove(p);
+        let r = [...rooms.values()].find(r => r.isPublic && r.state === 'lobby' && r.humans().length < MAX_PLAYERS);
+        if (!r) r = new Room(true);
+        r.add(p);
+        break;
+      }
+      case 'create': {
+        if (room) room.remove(p);
+        new Room(false).add(p);
+        break;
+      }
+      case 'join': {
+        const r = rooms.get(clean(m.code, 4).toUpperCase());
+        if (!r) return ws.send(JSON.stringify({ t: 'error', text: 'Room not found' }));
+        if (r.humans().length >= MAX_PLAYERS) return ws.send(JSON.stringify({ t: 'error', text: 'Room is full' }));
+        if (room) room.remove(p);
+        r.add(p);
+        break;
+      }
+      case 'leave':
+        if (room) room.remove(p);
+        p.room = null;
+        ws.send(JSON.stringify({ t: 'left' }));
+        break;
+      case 'settings':
+        if (room && room.hostId === p.id && room.state === 'lobby') {
+          if (m.playlist === 'show' || GAMES[m.playlist]) room.playlist = m.playlist;
+          if (typeof m.fillBots === 'boolean') room.fillBots = m.fillBots;
+          room.sync();
+        }
+        break;
+      case 'start':
+        if (room && room.hostId === p.id && room.state === 'lobby') room.startShow();
+        break;
+      case 'st': {
+        if (!room) return;
+        if (Array.isArray(m.p)) p.state = [...m.p.slice(0, 3).map(Number), Number(m.r) || 0, m.a | 0];
+        if (Array.isArray(m.b)) for (const b of m.b) {
+          if (owns(b[0]) && b[0] !== p.id) {
+            const bot = room.players.get(b[0]);
+            if (bot) bot.state = b.slice(1, 6).map(Number);
+          }
+        }
+        break;
+      }
+      case 'finish': if (room && owns(m.id)) room.onFinish(m.id); break;
+      case 'out': if (room && owns(m.id)) room.onOut(m.id); break;
+      case 'tile': {
+        const r = room?.round;
+        if (!r || room.state !== 'playing' || r.game !== 'tiledrop') return;
+        const i = m.i | 0;
+        if (!r.tiles.has(i)) {
+          const at = now() + 900;
+          r.tiles.set(i, at);
+          room.broadcast({ t: 'tile', i, at });
+        }
+        break;
+      }
+      case 'hit': {
+        if (!room || !owns(m.from)) return;
+        const target = room.players.get(m.id);
+        if (!target) return;
+        const dest = target.bot ? room.players.get(target.owner) : target;
+        if (dest) room.send(dest, { t: 'hit', id: m.id, from: m.from, d: m.d });
+        break;
+      }
+      case 'chat':
+        if (room) room.broadcast({ t: 'chat', name: p.name, color: p.avatar?.shirtColor || '#ffffff', text: clean(m.text, 120) });
+        break;
+      case 'emote':
+        if (room) room.broadcast({ t: 'emote', id: p.id, e: clean(m.e, 4) });
+        break;
+    }
+  });
+
+  ws.on('close', () => { if (p.room) p.room.remove(p); });
+});
+
+server.listen(PORT, () => console.log(`PARTYVERSE running at http://localhost:${PORT}  (accounts: ${acct.enabled ? 'Appwrite enabled' : 'off, guest play only'})`));

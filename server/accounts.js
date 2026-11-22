@@ -1,0 +1,132 @@
+// Appwrite-backed player accounts: JWT verification, profiles, rewards, shop, leaderboard.
+// All writes happen here on the game server with an API key; browsers can only read their own profile.
+import { Client, Account, TablesDB, Query, Permission, Role } from 'node-appwrite';
+import { REWARDS, levelFromXp, sanitizeAvatar, findItem, itemKey, DEFAULT_AVATAR } from '../public/js/catalog.js';
+
+const cfg = {
+  endpoint: process.env.APPWRITE_ENDPOINT,
+  project: process.env.APPWRITE_PROJECT_ID,
+  key: process.env.APPWRITE_API_KEY,
+  db: process.env.APPWRITE_DATABASE_ID || 'partyverse',
+  table: process.env.APPWRITE_PROFILES_TABLE || 'profiles',
+};
+export const enabled = !!(cfg.endpoint && cfg.project && cfg.key);
+export const publicConfig = () => enabled ? { auth: true, endpoint: cfg.endpoint, project: cfg.project } : { auth: false };
+
+let tables = null;
+if (enabled) {
+  const admin = new Client().setEndpoint(cfg.endpoint).setProject(cfg.project).setKey(cfg.key);
+  tables = new TablesDB(admin);
+}
+
+// Verify a browser-issued JWT and return the Appwrite user.
+export async function verifyJWT(jwt) {
+  const c = new Client().setEndpoint(cfg.endpoint).setProject(cfg.project).setJWT(String(jwt));
+  return new Account(c).get();
+}
+
+const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
+const parse = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
+const today = () => new Date().toISOString().slice(0, 10);
+
+// Row fields are top-level in the SDK; accept a nested `data` shape too, just in case.
+const fields = (r) => (r && r.data && typeof r.data === 'object' && !('username' in r)) ? { ...r.data, $id: r.$id } : r;
+function fromRow(raw) {
+  const r = fields(raw);
+  return {
+    id: r.$id, username: r.username, coins: r.coins ?? 0, xp: r.xp ?? 0, wins: r.wins ?? 0, shows: r.shows ?? 0,
+    rounds: r.rounds ?? 0, qualified: r.qualified ?? 0, lastDaily: r.lastDaily || '',
+    owned: parse(r.owned, []), avatar: parse(r.avatar, DEFAULT_AVATAR),
+  };
+}
+function toRow(p) {
+  return {
+    username: p.username, coins: p.coins, xp: p.xp, wins: p.wins, shows: p.shows, rounds: p.rounds, qualified: p.qualified,
+    lastDaily: p.lastDaily, owned: JSON.stringify(p.owned), avatar: JSON.stringify(p.avatar),
+  };
+}
+export const levelOf = (p) => levelFromXp(p.xp);
+export const access = (p) => p ? { signedIn: true, owned: p.owned, level: levelOf(p) } : { signedIn: false };
+export const publicProfile = (p) => p && ({ ...p, level: levelOf(p) });
+
+// Load or create the profile row for a user. Returns { profile, rewards[] }.
+export async function loadProfile(user) {
+  let profile, rewards = [];
+  try {
+    profile = fromRow(await tables.getRow({ databaseId: cfg.db, tableId: cfg.table, rowId: user.$id }));
+  } catch (e) {
+    if (e.code !== 404) throw e;
+    profile = {
+      id: user.$id, username: clean(user.name, 16) || 'Player' + user.$id.slice(-4),
+      coins: REWARDS.starting.coins, xp: 0, wins: 0, shows: 0, rounds: 0, qualified: 0, lastDaily: '', owned: [], avatar: DEFAULT_AVATAR,
+    };
+    rewards.push(REWARDS.starting);
+    await tables.createRow({
+      databaseId: cfg.db, tableId: cfg.table, rowId: user.$id, data: toRow(profile),
+      permissions: [Permission.read(Role.user(user.$id))],      // only the owner can read; nobody but the server can write
+    });
+  }
+  if (profile.lastDaily !== today()) {
+    profile.lastDaily = today();
+    profile.coins += REWARDS.daily.coins;
+    rewards.push(REWARDS.daily);
+    save(profile);
+  }
+  profile.avatar = sanitizeAvatar(profile.avatar, access(profile));
+  return { profile, rewards };
+}
+
+// Serialised, coalesced writes per profile.
+const queues = new Map();
+export function save(profile) {
+  const q = queues.get(profile.id) || { running: false, dirty: false };
+  queues.set(profile.id, q);
+  q.dirty = true;
+  if (q.running) return;
+  q.running = true;
+  (async () => {
+    while (q.dirty) {
+      q.dirty = false;
+      try { await tables.updateRow({ databaseId: cfg.db, tableId: cfg.table, rowId: profile.id, data: toRow(profile) }); }
+      catch (e) { console.error('[appwrite] save failed', profile.id, e.message); }
+    }
+    q.running = false;
+  })();
+}
+
+// Apply reward keys (from REWARDS) to a profile; returns a summary for the client.
+export function award(profile, keys) {
+  const before = levelOf(profile);
+  let coins = 0, xp = 0;
+  const labels = [];
+  for (const k of keys) { const r = REWARDS[k]; if (!r) continue; coins += r.coins; xp += r.xp; labels.push(r.label); }
+  profile.coins += coins; profile.xp += xp;
+  save(profile);
+  const after = levelOf(profile);
+  return { coins, xp, labels, levelUp: after > before ? after : 0 };
+}
+
+export function buy(profile, slot, id) {
+  const it = findItem(slot, id);
+  if (!it || !it.price) return 'That item is not for sale';
+  const key = itemKey(slot, id);
+  if (profile.owned.includes(key)) return 'You already own this';
+  if (it.level && levelOf(profile) < it.level) return `Reach level ${it.level} to unlock this`;
+  if (profile.coins < it.price) return 'Not enough coins';
+  profile.coins -= it.price;
+  profile.owned.push(key);
+  save(profile);
+  return null;
+}
+
+let lbCache = { at: 0, data: [] };
+export async function leaderboard() {
+  if (!enabled) return [];
+  if (Date.now() - lbCache.at < 30000) return lbCache.data;
+  const res = await tables.listRows({
+    databaseId: cfg.db, tableId: cfg.table,
+    queries: [Query.orderDesc('wins'), Query.orderDesc('xp'), Query.limit(20), Query.select(['username', 'wins', 'xp', 'shows'])],
+  });
+  lbCache = { at: Date.now(), data: res.rows.map(fields).map(r => ({ name: r.username, wins: r.wins, level: levelFromXp(r.xp), shows: r.shows })) };
+  return lbCache.data;
+}

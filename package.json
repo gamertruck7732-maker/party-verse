@@ -1,0 +1,25 @@
+{
+  "name": "partyverse",
+  "version": "2.0.0",
+  "description": "Multiplayer 3D party game platform: hub world + elimination show of mini-games",
+  "type": "module",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "setup:appwrite": "node tools/setup-appwrite.mjs",
+    "build:vendor": "esbuild tools/appwrite-entry.js --bundle --format=esm --platform=browser --minify --outfile=public/vendor/appwrite.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "appwrite": "^29.3.1",
+    "dotenv": "^18.0.10",
+    "node-appwrite": "^32.0.0",
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

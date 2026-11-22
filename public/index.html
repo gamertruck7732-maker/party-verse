@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>PARTYVERSE</title>
+  <meta name="theme-color" content="#6a4cff">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js", "three/addons/": "/lib/addons/" } }</script>
+</head>
+<body>
+  <div id="game"></div>
+
+  <!-- Main menu -->
+  <div id="menu" class="panel-wrap">
+    <div class="menu-card">
+      <h1 class="logo">PARTY<span>VERSE</span></h1>
+      <p class="tag">Jump. Dive. Survive. Be the last one standing.</p>
+
+      <div id="account" class="account"></div>
+
+      <div id="guestName">
+        <label class="lbl">Name</label>
+        <input id="nameInput" maxlength="16" placeholder="Your name">
+      </div>
+      <button id="btnAvatar" class="btn wide">🎨 Customise avatar</button>
+      <button id="btnQuick" class="btn big primary">▶ Quick Play</button>
+      <div class="row">
+        <button id="btnCreate" class="btn">Create private room</button>
+      </div>
+      <div class="row">
+        <input id="codeInput" maxlength="4" placeholder="CODE" class="code">
+        <button id="btnJoin" class="btn">Join</button>
+      </div>
+      <div class="row foot">
+        <button id="btnBoard" class="btn ghost small">🏆 Leaderboard</button>
+        <span id="connStatus" class="muted small">Connecting…</span>
+      </div>
+    </div>
+    <div class="help">
+      <b>WASD</b> move · <b>Space</b> jump · <b>Shift / E</b> dive · <b>Drag</b> or <b>double-click</b> to look · <b>Enter</b> chat
+    </div>
+  </div>
+
+  <!-- Sign in / sign up -->
+  <div id="authModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="authModal">✕</button>
+      <div class="tabs" id="authTabs">
+        <button data-mode="signin" class="tab sel">Sign in</button>
+        <button data-mode="signup" class="tab">Create account</button>
+      </div>
+      <form id="authForm">
+        <div id="authNameRow"><label class="lbl">Display name</label><input id="authName" maxlength="16" autocomplete="nickname"></div>
+        <label class="lbl">Email</label><input id="authEmail" type="email" autocomplete="email" required>
+        <label class="lbl">Password</label><input id="authPass" type="password" minlength="8" autocomplete="current-password" required>
+        <div id="authError" class="error"></div>
+        <button id="authSubmit" class="btn big primary" type="submit">Sign in</button>
+      </form>
+      <ul class="perks">
+        <li>💾 Avatar, coins and stats saved to your account</li>
+        <li>🪙 Earn coins every round, plus 150 to start and 50 a day</li>
+        <li>🛍️ Unlock 50+ premium items in the shop</li>
+        <li>⭐ Level up for exclusive gear and a level badge</li>
+        <li>🏆 Get on the global leaderboard</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Avatar editor -->
+  <div id="editor" class="editor hidden">
+    <div class="ed-head">
+      <h2>Avatar</h2>
+      <div id="edCoins" class="coins"></div>
+      <button class="close" id="edClose">✕</button>
+    </div>
+    <div class="tabs scroll" id="edTabs"></div>
+    <div id="edBody" class="ed-body"></div>
+    <div id="edNote" class="ed-note"></div>
+    <div class="ed-foot">
+      <button id="edRandom" class="btn">🎲 Random</button>
+      <button id="edReset" class="btn">Undo</button>
+      <button id="edSave" class="btn primary">Save</button>
+    </div>
+  </div>
+
+  <!-- Leaderboard -->
+  <div id="lbModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="lbModal">✕</button>
+      <h2 class="mtitle">🏆 Leaderboard</h2>
+      <ol id="lbList" class="lb"></ol>
+    </div>
+  </div>
+
+  <!-- Lobby HUD -->
+  <div id="lobby" class="hidden">
+    <div class="lobby-card">
+      <div class="room-head">
+        <div>
+          <div class="muted small" id="roomKind">Room</div>
+          <div class="room-code" id="roomCode">----</div>
+        </div>
+        <button id="btnCopy" class="btn small">Copy invite</button>
+      </div>
+      <div id="lobbyStatus" class="status"></div>
+      <ul id="playerList" class="plist"></ul>
+      <div id="hostControls" class="hidden">
+        <label class="lbl">Playlist</label>
+        <select id="playlist">
+          <option value="show">🏆 Party Show (elimination rounds)</option>
+          <option value="gauntlet">🌀 Spin Gauntlet</option>
+          <option value="skyhop">☁️ Skyhop</option>
+          <option value="tiledrop">⬡ Tile Drop</option>
+          <option value="bumper">💥 Bumper Brawl</option>
+          <option value="spin">🔄 Spin Cycle</option>
+        </select>
+        <label class="check"><input type="checkbox" id="fillBots" checked> Fill empty spots with bots</label>
+        <button id="btnStart" class="btn primary">Start</button>
+      </div>
+      <div class="row"><button id="btnAvatar2" class="btn small">🎨 Avatar</button><button id="btnLeave" class="btn ghost small">Leave room</button></div>
+    </div>
+  </div>
+
+  <!-- In-round HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div id="roundLabel" class="pill">Round 1</div>
+      <div id="timer" class="pill timer">2:00</div>
+      <div id="roundStat" class="pill">Qualified 0/6</div>
+    </div>
+    <div id="spectate" class="spectate hidden"></div>
+  </div>
+  <div id="banner" class="banner hidden"></div>
+
+  <!-- Round intro -->
+  <div id="intro" class="overlay hidden">
+    <div class="intro-card">
+      <div class="muted" id="introRound">ROUND 1</div>
+      <div class="intro-icon" id="introIcon">🌀</div>
+      <h2 id="introName">Spin Gauntlet</h2>
+      <p id="introDesc"></p>
+      <div class="goal" id="introGoal"></div>
+      <div class="count" id="introCount"></div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="results" class="overlay hidden">
+    <div class="results-card">
+      <h2 id="resultsTitle">Round over</h2>
+      <div class="cols">
+        <div><h3 class="q">Qualified</h3><ul id="qualList"></ul></div>
+        <div><h3 class="e">Eliminated</h3><ul id="elimList"></ul></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Podium caption -->
+  <div id="podium" class="podium hidden">
+    <div class="crown">👑</div>
+    <div id="winnerName" class="winner"></div>
+    <div class="muted">wins the show!</div>
+  </div>
+
+  <!-- Chat -->
+  <div id="chat" class="hidden">
+    <div id="chatLog"></div>
+    <input id="chatInput" maxlength="120" placeholder="Press Enter to chat" class="hidden">
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="knob"></div></div>
+    <button id="btnDive" class="tbtn">DIVE</button>
+    <button id="btnJump" class="tbtn big">JUMP</button>
+  </div>
+
+  <div id="wallet" class="wallet hidden"></div>
+  <button id="btnMute" class="mute" title="Sound">🔊</button>
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

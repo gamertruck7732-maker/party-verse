@@ -1,0 +1,127 @@
+# PARTYVERSE 🎉
+
+A multiplayer 3D party-game platform for the browser: walk around a hub with friends, then compete in a **Party Show** of elimination rounds across five original mini-games until one player takes the crown. Empty spots are filled with bots, so it's fun solo too.
+
+## Features
+
+- **Real-time multiplayer** over WebSockets: quick-play matchmaking, private rooms with 4-letter codes and shareable invite links (`/?room=CODE`), host migration, late-joiner spectating, chat.
+- **Hub world** to roam while waiting: bounce pads, floating sky ring, spinning disc, obby staircase and a sweeper bar.
+- **Party Show**: race → mixed rounds → final. Qualifying slots shrink each round until one player is left (up to 5 rounds).
+- **5 mini-games**:
+  | Game | Type | What happens |
+  |---|---|---|
+  | 🌀 Spin Gauntlet | Race | Sweeper bars, sliding platforms, spinning discs with pins, bounce pads, side pushers |
+  | ☁️ Skyhop | Race | Procedurally generated sky path (new layout every round): bobbing, sliding and spinning platforms, jump pads, checkpoints |
+  | ⬡ Tile Drop | Survival | Hex tiles fall shortly after you touch them, 4 floors deep |
+  | 💥 Bumper Brawl | Survival | Shrinking arena with sweeping arms and roaming pillars; dive into rivals to knock them off |
+  | 🔄 Spin Cycle | Survival | Jump-rope bars that speed up, and a second bar joins in |
+- **Bots** with per-game AI (timed jumps over bars, platform prediction, tile path-finding, brawling), simulated by the room host.
+- **Blocky avatars, fully customisable**: 5 body types, 12 faces, 10 hairstyles, 14 hats, 9 shirts, 4 pants styles, back items, glasses and neck items, and 8 colour slots that take any colour. Jointed arms and legs animate for walking, jumping and diving. The winner wears a crown on the podium.
+- **Accounts (Appwrite)**: signing in saves your avatar, coins, XP and stats, and unlocks the shop. See *Accounts* below.
+- **Controls** for keyboard/mouse and touch (virtual joystick + buttons).
+
+## Run it
+
+Requires Node 18+.
+
+```bash
+npm install
+npm start
+# open http://localhost:3000
+```
+
+To play with friends on the same Wi-Fi, they open `http://<your-computer's-local-IP>:3000`.
+Set a different port with `PORT=8080 npm start`.
+
+### Controls
+
+| Action | Keyboard / mouse | Touch |
+|---|---|---|
+| Move | WASD / arrow keys | Left joystick |
+| Jump | Space | JUMP |
+| Dive | Shift or E | DIVE |
+| Camera | Drag, or double-click for mouse-look; wheel to zoom | Drag right side |
+| Chat | Enter | n/a |
+| Switch spectate target | F or click | Tap |
+
+## Accounts (Appwrite)
+
+Guests can play straight away with the free items, and their avatar is saved in the browser. Signed-in players get:
+
+| Benefit | Details |
+|---|---|
+| 💾 Cloud save | Avatar, coins, XP, owned items and stats follow you to any device |
+| 🪙 Coins | +5 per round played, +15 for qualifying, +100 for winning a show, +50 daily login bonus, 150 welcome bonus |
+| 🛍️ Shop | 50+ premium items bought with coins |
+| ⭐ Levels | XP raises your level, which unlocks exclusive gear (Mohawk at Lv 3, Robo Visor at Lv 5, Wings at Lv 8, Royal Crown at Lv 10…) and shows a level badge on your name tag |
+| ✔ Verified tag | A blue tick next to your name in game |
+| 🏆 Leaderboard | Global ranking by show wins |
+
+**Security model:** browsers only use Appwrite to sign in. To identify a player, the browser sends the game server a short-lived JWT, which the server verifies with Appwrite. Every write (coins, XP, purchases, avatar) is made by the game server with an API key, after it checks prices, levels and ownership. Profile rows can be read only by their owner, and no player can write them.
+
+### Setup
+
+1. Create a project at [cloud.appwrite.io](https://cloud.appwrite.io) (or self-host). Email/Password auth is on by default.
+2. **Add a Web platform** (Overview → Add platform → Web) for every hostname players use: `localhost` for testing and your real domain once deployed. Without this, the browser can't reach Appwrite.
+3. **Create an API key** (Overview → Integrations → API keys) with these scopes: `users.read`, `databases.read`, `databases.write`, `tables.read`, `tables.write`, `rows.read`, `rows.write`, `columns.read`, `columns.write`, `indexes.read`, `indexes.write`.
+4. `cp .env.example .env` and fill in `APPWRITE_ENDPOINT`, `APPWRITE_PROJECT_ID` and `APPWRITE_API_KEY`.
+5. `npm run setup:appwrite` creates the `partyverse` database and the `profiles` table with its columns and leaderboard index. It's safe to re-run.
+6. `npm start`. The console should say `accounts: Appwrite enabled`.
+
+On your host, set the same three variables as environment variables instead of using `.env`. Keep the API key on the server only: it never goes to browsers.
+
+## Deploying online
+
+### Render (recommended)
+
+The repo includes `render.yaml`. In Render, choose **New → Blueprint**, pick this repo, paste your `APPWRITE_API_KEY` when asked, and deploy. Then add the service's hostname (e.g. `partyverse.onrender.com`) as a **Web platform** in Appwrite so sign-in works on the live site. Free instances sleep after ~15 minutes idle and take ~30 s to wake.
+
+### Other hosts
+
+The server is a single long-running Node process (HTTP + WebSocket on the same port), so host it somewhere that supports persistent WebSocket servers, for example **Render** (Web Service), **Railway**, **Fly.io** or any VPS. Use `npm install` as the build command and `npm start` as the start command; the platform's `PORT` variable is picked up automatically. A health check lives at `/healthz`.
+
+Static-only hosts (Netlify, GitHub Pages) can't run the WebSocket server on their own.
+
+## Project structure
+
+```
+server/
+  server.js        HTTP static server, WebSocket rooms, matchmaking, show/round state machine
+  games.js         Game catalogue and round planning (which game, how many qualify)
+  accounts.js      Appwrite: JWT verification, profiles, rewards, shop purchases, leaderboard
+public/
+  index.html       UI shell (menu, lobby, HUD, intro/results/podium overlays, touch controls)
+  css/style.css
+  js/
+    main.js        Client controller: modes, networking glue, bots, spectating, HUD
+    net.js         WebSocket client with server-clock sync
+    physics.js     Character controller (capsule vs boxes/cylinders, moving platforms, knockback, dives)
+    character.js   Blocky avatar builder (body types, faces, hair, hats, outfits, accessories) + limb animation
+    catalog.js     Shared item catalogue, prices, level unlocks, avatar validation, rewards (used by server + browser)
+    editor.js      Avatar editor panel and shop
+    auth.js        Appwrite sign-in / sign-up in the browser
+    world.js       Renderer, sky, lights, camera rig
+    input.js       Keyboard, mouse orbit and touch controls
+    audio.js       Synthesised sound effects (no audio files)
+    levels/
+      kit.js       Level base class + helpers (colliders, movers, arches, bar timing)
+      hub.js, gauntlet.js, skyhop.js, tiledrop.js, bumper.js, spin.js, podium.js
+      index.js     Level registry + game descriptions
+  vendor/appwrite.js  Bundled Appwrite web SDK (rebuild with npm run build:vendor)
+tools/
+  setup-appwrite.mjs Creates the Appwrite database/table: npm run setup:appwrite
+  simulate.mjs     Headless bot simulation for balancing: node tools/simulate.mjs spin 10 90
+```
+
+## How the netcode works
+
+- Each client simulates its own character and sends its position ~15×/s; the server relays everyone's state.
+- Obstacles are deterministic: every client builds the level from the same seed and animates it from the shared server clock, so moving platforms line up for everyone.
+- The server is authoritative for game flow: round timers, finish order, eliminations, which tiles fall and when, and the winner.
+- Bots are simulated by the room host's browser and handed over automatically if the host leaves.
+
+## Adding a new game
+
+1. Create `public/js/levels/mygame.js` extending `Level` from `kit.js`. Build colliders with `this.box()` / `this.cyl()` (flags: `bounce`, `push`, `conveyor`), animate them in `this.movers`, and implement `spawn(i, n)`, `botThink(bot, t, ctx)`, plus `isFinished()` / `respawnPoint()` for races.
+2. Register it in `levels/index.js` (`LEVELS` and `INFO`).
+3. Add it to `GAMES` in `server/games.js` (type, duration, whether it can be a final), and to the playlist `<select>` in `index.html`.

@@ -138,6 +138,30 @@ function buildMenu() {
   $('playlist').onchange = (e) => net.send({ t: 'settings', playlist: e.target.value });
   $('fillBots').onchange = (e) => net.send({ t: 'settings', fillBots: e.target.checked });
   $('btnMute').onclick = () => { G.muted = !G.muted; setMuted(G.muted); $('btnMute').textContent = G.muted ? '🔇' : '🔊'; };
+  // ---- mobile / tablet ----
+  $('btnChat').addEventListener('click', () => {
+    document.body.classList.add('chatting');
+    const ci = $('chatInput'); ci.classList.remove('hidden'); ci.focus();
+  });
+  $('chatInput').addEventListener('blur', () => setTimeout(() => { document.body.classList.remove('chatting'); $('chatInput').classList.add('hidden'); }, 150));
+  $('chatInput').placeholder = input.isTouch ? 'Type a message…' : 'Press Enter to chat';
+  const fsOk = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  const updateFs = () => show('btnFull', !!fsOk && document.body.classList.contains('touch') && !document.fullscreenElement);
+  $('btnFull').onclick = async () => {
+    try {
+      const el = document.documentElement;
+      await (el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen());
+      await screen.orientation?.lock?.('landscape').catch(() => {});
+    } catch { /* user can still play windowed */ }
+    updateFs();
+  };
+  document.addEventListener('fullscreenchange', updateFs);
+  addEventListener('touchstart', () => { initAudio(); updateFs(); }, { once: true, passive: true });
+  updateFs();
+  $('btnLobbyToggle').onclick = () => {
+    const c = document.querySelector('.lobby-card'); c.classList.toggle('collapsed');
+    $('btnLobbyToggle').textContent = c.classList.contains('collapsed') ? '▸' : '▾';
+  };
   world.canvas.addEventListener('click', () => { initAudio(); if (G.mode === 'round' && G.myStatus !== 'alive') nextSpectate(); });
 }
 const sendHello = () => net.send({ t: 'hello', name: profile.name, avatar: currentAvatar() });
@@ -287,9 +311,9 @@ addEventListener('keydown', (e) => {
   const ci = $('chatInput');
   if (e.key === 'Enter' && G.mode !== 'menu') {
     if (ci.classList.contains('hidden')) { ci.classList.remove('hidden'); ci.focus(); input.keys.clear(); }
-    else { if (ci.value.trim()) net.send({ t: 'chat', text: ci.value.trim() }); ci.value = ''; ci.classList.add('hidden'); ci.blur(); }
+    else { if (ci.value.trim()) net.send({ t: 'chat', text: ci.value.trim() }); ci.value = ''; ci.classList.add('hidden'); ci.blur(); document.body.classList.remove('chatting'); }
     e.preventDefault();
-  } else if (e.key === 'Escape') { ci.value = ''; ci.classList.add('hidden'); ci.blur(); }
+  } else if (e.key === 'Escape') { ci.value = ''; ci.classList.add('hidden'); ci.blur(); document.body.classList.remove('chatting'); }
   else if (e.code === 'KeyF' && document.activeElement !== ci && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
 });
 
@@ -311,6 +335,10 @@ function enterHub() {
   renderLobby();
   renderAccount();
   refreshAbilities();
+  // small touch screens: keep the lobby card out of the joystick's way (tap ▸ to expand)
+  if (input.isTouch && (innerWidth <= 700 || innerHeight <= 500)) {
+    document.querySelector('.lobby-card').classList.add('collapsed'); $('btnLobbyToggle').textContent = '▸';
+  }
 }
 function enterMenu() {
   G.mode = 'menu';
@@ -360,6 +388,7 @@ function startRound(m) {
   refreshAbilities();
   hideBanner();
   if (!isPart) toast('Show in progress — spectating until the next one');
+  if (input.isTouch && innerHeight > innerWidth) { const r = $('rotate'); r.classList.remove('hidden'); r.style.animation = 'none'; void r.offsetWidth; r.style.animation = ''; setTimeout(() => r.classList.add('hidden'), 4000); }
 }
 function goalText(m) {
   if (m.type === 'race') return m.final ? 'Race to the finish! First one wins' : `First ${m.qualify} across the line qualify`;
@@ -685,6 +714,11 @@ function frame() {
     a.char.animate(dt, { grounded, diving, stunned, speed, boost: !bot && a.boost });
   }
 
+  // --- touch UI state ---
+  const playing = (G.mode === 'hub' || (G.mode === 'round' && G.myStatus === 'alive')) && $('authModal').classList.contains('hidden');
+  if (playing !== G.wasPlaying) { G.wasPlaying = playing; document.body.classList.toggle('playing', playing); if (!playing) input.releaseTouches?.(); }
+  document.body.classList.toggle('editing', editor.isOpen);
+
   // --- camera ---
   const editing = editor.isOpen && (G.mode === 'menu' || G.mode === 'hub' || G.mode === 'wait');
   const wide = window.innerWidth > 700;
@@ -710,7 +744,7 @@ function frame() {
       $('spectate').textContent = G.spectate ? `👀 Spectating ${nameOf(G.spectate)} · F / click to switch` : '👀 Spectating';
     }
     show('spectate', !!spectating && G.mode === 'round');
-    world.follow(focus, input.yaw, input.pitch, input.zoom || 9, dt);
+    world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
   }
 
   // --- round HUD & countdown ---

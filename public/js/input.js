@@ -8,7 +8,8 @@ export class Input {
     this.divePressed = false;
     this.enabled = true;
     this.touch = { x: 0, y: 0, active: false };
-    this.isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    // Phones/tablets: coarse pointer. Touch laptops switch to touch controls on their first touch.
+    this.isTouch = matchMedia('(pointer: coarse)').matches;
 
     addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -33,47 +34,87 @@ export class Input {
     canvas.addEventListener('wheel', (e) => { this.zoom = Math.max(5, Math.min(18, (this.zoom || 9) + e.deltaY * 0.01)); }, { passive: true });
 
     if (this.isTouch) this.setupTouch(canvas);
+    else addEventListener('touchstart', () => { if (!this.isTouch) { this.isTouch = true; this.setupTouch(canvas); } }, { once: true, passive: true });
   }
   look(dx, dy) {
     this.yaw -= dx * 0.005;
     this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + dy * 0.004));
   }
+  // Touch: a floating joystick appears where the left thumb lands; the right side swipes the camera;
+  // pinch with two fingers to zoom. Buttons on the right for jump / dive / chat.
   setupTouch(canvas) {
-    const pad = document.getElementById('touch');
-    pad.classList.remove('hidden');
+    document.body.classList.add('touch');
     const stick = document.getElementById('stick'), knob = document.getElementById('knob');
-    let sid = null, cx = 0, cy = 0, lid = null, lx = 0, ly = 0;
-    stick.addEventListener('touchstart', (e) => {
-      const t = e.changedTouches[0]; sid = t.identifier;
-      const r = stick.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2;
-      e.preventDefault();
-    }, { passive: false });
+    const R = 55;                                    // joystick radius in px
+    let sid = null, cx = 0, cy = 0;
+    const looks = new Map();                         // touch id -> last {x, y}
+    let pinch = null;
+    const isUi = (el) => el.closest && el.closest('button, input, select, .modal, .editor, .menu-card, .lobby-card, #chat, .overlay .results-card');
+    const startStick = (t) => {
+      sid = t.identifier; cx = t.clientX; cy = t.clientY;
+      stick.style.left = (cx - R) + 'px'; stick.style.top = (cy - R) + 'px';
+      stick.classList.add('active'); knob.style.transform = '';
+    };
+    const endStick = () => { sid = null; this.touch = { x: 0, y: 0, active: false }; knob.style.transform = ''; stick.classList.remove('active'); };
+    addEventListener('touchstart', (e) => {
+      if (!document.body.classList.contains('playing')) return;
+      for (const t of e.changedTouches) {
+        if (isUi(t.target)) continue;
+        if (t.clientX < innerWidth * 0.42 && sid === null) startStick(t);
+        else looks.set(t.identifier, { x: t.clientX, y: t.clientY });
+      }
+      if (looks.size === 2) {
+        const [p1, p2] = [...looks.values()];
+        pinch = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), zoom: this.zoom || 9 };
+      }
+    }, { passive: true });
     addEventListener('touchmove', (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === sid) {
-          let dx = (t.clientX - cx) / 50, dy = (t.clientY - cy) / 50;
-          const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-          this.touch = { x: dx, y: dy, active: true };
-          knob.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`;
-        } else if (t.identifier === lid) {
-          this.look((t.clientX - lx) * 1.5, (t.clientY - ly) * 1.5);
-          lx = t.clientX; ly = t.clientY;
+          let dx = (t.clientX - cx) / R, dy = (t.clientY - cy) / R;
+          const l = Math.hypot(dx, dy);
+          if (l > 1) { dx /= l; dy /= l; }
+          // small dead zone, then full speed quickly so phones feel responsive
+          const mag = Math.min(1, Math.max(0, (Math.min(l, 1) - 0.12) / 0.7));
+          const n = Math.hypot(dx, dy) || 1;
+          this.touch = { x: dx / n * mag, y: dy / n * mag, active: true };
+          knob.style.transform = `translate(${dx * R * 0.75}px, ${dy * R * 0.75}px)`;
+        } else if (looks.has(t.identifier)) {
+          const last = looks.get(t.identifier);
+          if (looks.size === 1) {
+            const k = 700 / Math.max(500, Math.min(innerWidth, innerHeight) * 1.4);   // similar feel on any screen size
+            this.look((t.clientX - last.x) * 1.6 * k, (t.clientY - last.y) * 1.6 * k);
+          }
+          looks.set(t.identifier, { x: t.clientX, y: t.clientY });
         }
+      }
+      if (pinch && looks.size === 2) {
+        const [p1, p2] = [...looks.values()];
+        const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+        this.zoom = Math.max(5, Math.min(18, pinch.zoom * pinch.d / Math.max(30, d)));
       }
     }, { passive: true });
     const end = (e) => {
       for (const t of e.changedTouches) {
-        if (t.identifier === sid) { sid = null; this.touch = { x: 0, y: 0, active: false }; knob.style.transform = ''; }
-        if (t.identifier === lid) lid = null;
+        if (t.identifier === sid) endStick();
+        looks.delete(t.identifier);
       }
+      if (looks.size < 2) pinch = null;
     };
     addEventListener('touchend', end); addEventListener('touchcancel', end);
-    canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lx = t.clientX; ly = t.clientY; }, { passive: true });
-    const jb = document.getElementById('btnJump');
-    jb.addEventListener('touchstart', (e) => { this.jumpPressed = true; this.touchJump = true; e.preventDefault(); }, { passive: false });
-    jb.addEventListener('touchend', () => { this.touchJump = false; });
-    jb.addEventListener('touchcancel', () => { this.touchJump = false; });
-    document.getElementById('btnDive').addEventListener('touchstart', (e) => { this.divePressed = true; e.preventDefault(); }, { passive: false });
+    this.releaseTouches = () => { endStick(); looks.clear(); pinch = null; this.touchJump = false; };
+
+    const hold = (id, down, up) => {
+      const el = document.getElementById(id);
+      el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add('down'); down(); }, { passive: false });
+      const rel = (e) => { e.preventDefault(); el.classList.remove('down'); up && up(); };
+      el.addEventListener('touchend', rel, { passive: false }); el.addEventListener('touchcancel', rel, { passive: false });
+    };
+    hold('btnJump', () => { this.jumpPressed = true; this.touchJump = true; navigator.vibrate?.(8); }, () => { this.touchJump = false; });
+    hold('btnDive', () => { this.divePressed = true; navigator.vibrate?.(12); });
+    // stop iOS pinch-zoom / double-tap zoom / long-press menus on the game
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   // Movement in world space relative to camera: returns {x, z} with length <= 1
   move() {

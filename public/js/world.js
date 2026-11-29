@@ -3,8 +3,10 @@ import * as THREE from 'three';
 
 export class World {
   constructor(container) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // Phones/tablets: cap resolution and shadow detail so the game stays smooth and cool.
+    this.mobile = matchMedia('(pointer: coarse)').matches;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.mobile || devicePixelRatio < 2, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.5 : 2));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -15,7 +17,7 @@ export class World {
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xbfe3ff, 90, 320);
-    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 900);
+    this.camera = new THREE.PerspectiveCamera(innerWidth < innerHeight ? 72 : 62, innerWidth / innerHeight, 0.1, 900);
     this.camera.position.set(0, 6, 12);
 
     // sky dome with vertical gradient
@@ -35,7 +37,7 @@ export class World {
     this.sun = new THREE.DirectionalLight(0xfff2dd, 2.1);
     this.sun.position.set(30, 60, 20);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 160;
     this.sun.shadow.bias = -0.0005;
@@ -44,7 +46,7 @@ export class World {
     this.clouds = new THREE.Group();
     const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.92 });
     const puff = new THREE.SphereGeometry(1, 12, 8);
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < (this.mobile ? 24 : 46); i++) {
       const c = new THREE.Group();
       const n = 3 + Math.floor(Math.random() * 4);
       for (let j = 0; j < n; j++) {
@@ -65,6 +67,7 @@ export class World {
     this.camDist = 9;
     addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
+      this.camera.fov = innerWidth < innerHeight ? 72 : 62;   // wider view when the phone is upright
       if (this.shift) { const px = this.shift; this.shift = null; this.setShift(px); }
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(innerWidth, innerHeight);

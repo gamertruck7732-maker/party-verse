@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PARTYVERSE">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <title>PARTYVERSE</title>
   <meta name="theme-color" content="#6a4cff">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -103,6 +109,7 @@
           <div class="room-code" id="roomCode">----</div>
         </div>
         <button id="btnCopy" class="btn small">Copy invite</button>
+        <button id="btnLobbyToggle" class="btn small toggle" aria-label="Show or hide lobby">▾</button>
       </div>
       <div id="lobbyStatus" class="status"></div>
       <ul id="playerList" class="plist"></ul>
@@ -171,15 +178,19 @@
   </div>
 
   <!-- Touch controls -->
-  <div id="touch" class="hidden">
+  <div id="touch">
+    <div id="stickHint">Drag here to move</div>
     <div id="stick"><div id="knob"></div></div>
-    <button id="btnDive" class="tbtn">DIVE</button>
-    <button id="btnJump" class="tbtn big">JUMP</button>
+    <button id="btnChat" class="tbtn small" aria-label="Chat">💬</button>
+    <button id="btnDive" class="tbtn" aria-label="Dive">DIVE</button>
+    <button id="btnJump" class="tbtn big" aria-label="Jump">JUMP</button>
   </div>
 
   <div id="wallet" class="wallet hidden"></div>
   <div id="abilities" class="abilities hidden"></div>
   <button id="btnMute" class="mute" title="Sound">🔊</button>
+  <button id="btnFull" class="mute full hidden" title="Fullscreen">⛶</button>
+  <div id="rotate" class="rotate hidden">📱↻ Turn your phone sideways for the best view</div>
   <div id="toast" class="toast hidden"></div>
 
   <script type="module" src="/js/main.js"></script>

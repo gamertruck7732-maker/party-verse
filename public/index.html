@@ -22,8 +22,8 @@
   <!-- Main menu -->
   <div id="menu" class="panel-wrap">
     <div class="menu-card">
-      <h1 class="logo">PARTY<span>VERSE</span></h1>
-      <p class="tag">Jump. Dive. Survive. Be the last one standing.</p>
+      <div class="marquee" id="marquee"><h1 class="logo">PARTY<span>VERSE</span></h1></div>
+      <p class="tag">Eight games, one crown. Jump, dive and outlast everyone.</p>
 
       <div id="account" class="account"></div>
 
@@ -46,6 +46,11 @@
         <span id="connStatus" class="muted small">Connecting…</span>
       </div>
     </div>
+    <aside class="lineup" id="lineup" aria-label="Games in the show">
+      <h2>Tonight's games</h2>
+      <ol id="lineupList"></ol>
+      <p class="lineup-note">Every show picks a few at random. Finals are always survival or score games.</p>
+    </aside>
     <div class="help">
       <b>WASD</b> move · <b>Space</b> jump · <b>Shift / E</b> dive · <b>Q</b> power · <b>1-8</b> emotes · <b>Drag</b> or <b>double-click</b> to look · <b>Enter</b> chat
     </div>
@@ -90,6 +95,21 @@
       <button id="edRandom" class="btn">🎲 Random</button>
       <button id="edReset" class="btn">Undo</button>
       <button id="edSave" class="btn primary">Save</button>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="settingsModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Settings</h2>
+      <label class="lbl">Theme</label>
+      <div class="theme-grid" id="themeGrid"></div>
+      <label class="lbl">Graphics</label>
+      <div class="seg" id="gfxSeg">
+        <button data-gfx="auto">Auto</button><button data-gfx="high">High</button><button data-gfx="low">Battery saver</button>
+      </div>
+      <p class="hint" id="gfxHint">Auto picks the best setting for this device.</p>
     </div>
   </div>
 
@@ -149,9 +169,14 @@
   <!-- Round intro -->
   <div id="intro" class="overlay hidden">
     <div class="intro-card">
-      <div class="muted" id="introRound">ROUND 1</div>
-      <div class="intro-icon" id="introIcon">🌀</div>
-      <h2 id="introName">Spin Gauntlet</h2>
+      <div class="intro-head">
+        <div class="intro-icon" id="introIcon">🌀</div>
+        <div class="intro-titles">
+          <div id="introRound">Round 1</div>
+          <h2 id="introName">Spin Gauntlet</h2>
+        </div>
+        <span class="type-badge" id="introType">Race</span>
+      </div>
       <p id="introDesc"></p>
       <div class="goal" id="introGoal"></div>
       <div class="count" id="introCount"></div>
@@ -201,6 +226,7 @@
   <div id="feed" class="feed"></div>
   <div id="special" class="special hidden"></div>
   <button id="btnMute" class="mute" title="Sound">🔊</button>
+  <button id="btnSettings" class="mute settings" title="Settings" aria-label="Settings">⚙️</button>
   <button id="btnFull" class="mute full hidden" title="Fullscreen">⛶</button>
   <div id="rotate" class="rotate hidden">📱↻ Turn your phone sideways for the best view</div>
   <div id="toast" class="toast hidden"></div>

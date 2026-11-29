@@ -7,6 +7,8 @@ import { Body, step, separate } from './physics.js';
 import { Character, EMOTES } from './character.js';
 import { FX } from './fx.js';
 import { fontsReady } from './fonts.js';
+import { initTheme, THEMES, currentTheme, setTheme, currentGfx, setGfx } from './theme.js';
+initTheme();
 import { usePower, poundImpact, applyFx, playFx, tickPower } from './powers.js';
 import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted } from './audio.js';
@@ -53,6 +55,7 @@ const G = {
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
 world.scene.add(me.char.root);
 const fx = new FX(world.scene, world.mobile);
+world.setQuality(currentGfx());
 me.body.powerCd = 0;
 const isHost = () => G.room && G.room.hostId === net.id;
 const playerInfo = (id) => G.room?.players.find(p => p.id === id);
@@ -148,6 +151,44 @@ function buildMenu() {
   $('playlist').onchange = (e) => net.send({ t: 'settings', playlist: e.target.value });
   $('fillBots').onchange = (e) => net.send({ t: 'settings', fillBots: e.target.checked });
   $('btnMute').onclick = () => { G.muted = !G.muted; setMuted(G.muted); $('btnMute').textContent = G.muted ? '🔇' : '🔊'; };
+  // ---- marquee bulbs around the logo (the one ambient animation) ----
+  const mq = $('marquee');
+  const per = [9, 3, 9, 3];   // top, right, bottom, left
+  let k = 0;
+  per.forEach((n, side) => {
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('i'); b.className = 'bulb';
+      const f = (i + 0.5) / n;
+      const [x, y] = side === 0 ? [f, 0] : side === 1 ? [1, f] : side === 2 ? [1 - f, 1] : [0, 1 - f];
+      b.style.left = `${x * 100}%`; b.style.top = `${y * 100}%`;
+      b.style.animationDelay = `${(k++ % 2) * 0.6}s`;
+      mq.appendChild(b);
+    }
+  });
+  // ---- lineup board ----
+  const ll = $('lineupList');
+  for (const [id, g] of Object.entries(INFO)) {
+    const li = document.createElement('li');
+    li.style.setProperty('--game', g.color);
+    li.innerHTML = `<span class="gi">${g.icon}</span><span class="gn"></span><span class="type-badge ${g.type}">${g.type === 'race' ? 'Race' : g.type === 'score' ? 'Score' : 'Survival'}</span>`;
+    li.querySelector('.gn').textContent = g.name;
+    li.title = g.desc;
+    ll.appendChild(li);
+  }
+  // ---- settings: theme + graphics ----
+  const tg = $('themeGrid');
+  const paintThemes = () => tg.querySelectorAll('.theme-opt').forEach(b => b.classList.toggle('sel', b.dataset.t === document.documentElement.dataset.theme));
+  for (const t of THEMES) {
+    const b = document.createElement('button'); b.className = 'theme-opt'; b.dataset.t = t.id;
+    b.innerHTML = `<span class="sws">${t.swatch.map(c => `<i style="background:${c}"></i>`).join('')}</span><span></span>`;
+    b.lastChild.textContent = t.name;
+    b.onclick = () => { setTheme(t.id); paintThemes(); sfx.click(); };
+    tg.appendChild(b);
+  }
+  const gfxHints = { auto: 'Auto picks the best setting for this device.', high: 'Sharpest picture and full shadows. Uses more battery.', low: 'Lower resolution, no shadows or clouds. Smoother on older phones.' };
+  const paintGfx = () => { const g = currentGfx(); $('gfxSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.gfx === g)); $('gfxHint').textContent = gfxHints[g]; };
+  $('gfxSeg').querySelectorAll('button').forEach(b => b.onclick = () => { world.setQuality(setGfx(b.dataset.gfx)); paintGfx(); sfx.click(); });
+  $('btnSettings').onclick = () => { paintThemes(); paintGfx(); show('settingsModal', true); };
   // ---- emotes ----
   const tray = $('emoteTray');
   EMOTES.forEach((e, i) => {
@@ -439,8 +480,11 @@ function startRound(m) {
   if (!isPart) { G.spectate = null; const sp = G.level.spawn(0, n); input.yaw = sp.ry + Math.PI; }
   // intro card
   const info = INFO[m.game];
-  $('introRound').textContent = m.final ? (m.playlist === 'show' ? 'FINAL ROUND' : 'SINGLE GAME') : `ROUND ${m.round}`;
+  $('introRound').textContent = m.final ? (m.playlist === 'show' ? 'Final round' : 'Single game') : `Round ${m.round}`;
   $('introIcon').textContent = info.icon;
+  document.documentElement.style.setProperty('--game', info.color);
+  $('introType').textContent = info.type === 'race' ? 'Race' : info.type === 'score' ? 'Score' : 'Survival';
+  $('introType').className = 'type-badge ' + info.type;
   $('introName').textContent = info.name;
   $('introDesc').textContent = info.desc;
   $('introGoal').textContent = goalText(m);
@@ -622,7 +666,7 @@ net.on('roundEnd', (m) => {
   input.enabled = false;
   show('special', false);
   const iq = m.qualified.includes(net.id), part = G.round.participants.includes(net.id);
-  $('resultsTitle').textContent = `${INFO[m.game].name}: round over`;
+  $('resultsTitle').textContent = `${INFO[m.game].icon} ${INFO[m.game].name} is over`;
   const fill = (ul, ids) => {
     ul.innerHTML = '';
     ids.forEach((id, i) => {
@@ -926,7 +970,7 @@ function frame() {
       if (!G.spectate || G.round.status.get(G.spectate) !== 'alive') nextSpectate();
       const a = G.avatars.get(G.spectate);
       if (a && a.char.root.visible) focus = a.char.root.position;
-      $('spectate').textContent = G.spectate ? `👀 Spectating ${nameOf(G.spectate)} · F / click to switch` : '👀 Spectating';
+      $('spectate').textContent = G.spectate ? `👀 Watching ${nameOf(G.spectate)}. Press F or tap to switch` : '👀 Watching';
     }
     show('spectate', !!spectating && G.mode === 'round');
     world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
@@ -978,7 +1022,7 @@ function updateRoundHud(t, now) {
   if (r.game === 'bombtag' && G.bomb.fuseAt && t >= 0) {
     const f = Math.max(0, (G.bomb.fuseAt - now) / 1000);
     const mine = G.bomb.holders.has(net.id);
-    special = mine ? `💣 YOU HAVE THE BOMB! ${f.toFixed(1)}s — touch someone!` : `💣 ${G.bomb.holders.size} bomb${G.bomb.holders.size > 1 ? 's' : ''} · ${f.toFixed(1)}s`;
+    special = mine ? `💣 You have the bomb! Pass it on: ${f.toFixed(1)}s` : `💣 ${G.bomb.holders.size} bomb${G.bomb.holders.size > 1 ? 's' : ''} out, ${f.toFixed(1)}s left`;
     danger = mine;
     const sec = Math.ceil(f);
     if (mine && sec <= 5 && sec !== G.lastTick) { G.lastTick = sec; sfx.tick(); }
@@ -986,7 +1030,7 @@ function updateRoundHud(t, now) {
     const mine = G.scores.get(net.id) || 0;
     const sorted = [...r.participants].map(id => G.scores.get(id) || 0).sort((a, b) => b - a);
     const rank = sorted.indexOf(mine) + 1;
-    special = `🪙 ${mine} coins · #${rank} of ${sorted.length}`;
+    special = `🪙 ${mine} coin${mine === 1 ? '' : 's'}, rank ${rank} of ${sorted.length}`;
     danger = r.status.get(net.id) === 'alive' && rank > r.qualify;
   } else if (r.game === 'lava' && t >= 0) {
     const gap = me.body.pos.y - G.level.killY;
@@ -998,7 +1042,7 @@ function updateRoundHud(t, now) {
   show('special', !!special);
   if (r.type === 'score') $('roundStat').textContent = `Top ${r.qualify} qualify`;
   else if (r.type === 'race') $('roundStat').textContent = `Qualified ${st.filter(s => s === 'finished').length}/${r.qualify}`;
-  else $('roundStat').textContent = `Alive ${st.filter(s => s === 'alive').length}` + (r.final ? ' · last one wins' : ` · ${r.qualify} qualify`);
+  else $('roundStat').textContent = `${st.filter(s => s === 'alive').length} left, ` + (r.final ? 'last one wins' : `${r.qualify} qualify`);
 }
 
 // ---------------- boot ----------------

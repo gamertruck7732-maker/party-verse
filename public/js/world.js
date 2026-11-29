@@ -80,6 +80,16 @@ export class World {
     if (px) this.camera.setViewOffset(innerWidth, innerHeight, px, 0, innerWidth, innerHeight);
     else this.camera.clearViewOffset();
   }
+  // Graphics quality: 'auto' | 'high' | 'low' (battery saver)
+  setQuality(q) {
+    const dpr = devicePixelRatio || 1;
+    const pr = q === 'high' ? Math.min(dpr, 2) : q === 'low' ? 1 : Math.min(dpr, this.mobile ? 1.5 : 2);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.sun.castShadow = q !== 'low';
+    this.clouds.visible = q !== 'low';
+    this.quality = q;
+  }
   setTheme(top, mid, bot) {
     this.skyUniforms.top.value.set(top); this.skyUniforms.mid.value.set(mid); this.skyUniforms.bot.value.set(bot);
     this.scene.fog.color.set(mid);

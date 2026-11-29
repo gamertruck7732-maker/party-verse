@@ -6,6 +6,7 @@ import { Input } from './input.js';
 import { Body, step, separate } from './physics.js';
 import { Character, EMOTES } from './character.js';
 import { FX } from './fx.js';
+import { fontsReady } from './fonts.js';
 import { usePower, poundImpact, applyFx, playFx, tickPower } from './powers.js';
 import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted } from './audio.js';
@@ -1001,6 +1002,8 @@ function updateRoundHud(t, now) {
 }
 
 // ---------------- boot ----------------
+// wait (briefly) for the web font so name tags and signs drawn into 3D textures use it too
+await fontsReady();
 buildMenu();
 enterMenu();
 frame();

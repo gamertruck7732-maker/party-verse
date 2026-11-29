@@ -28,6 +28,10 @@ A multiplayer 3D party-game platform for the browser: walk around a hub with fri
 - **Accounts (Appwrite)**: signing in saves your avatar, coins, XP and stats, and unlocks the shop. See *Accounts* below.
 - **Controls** for keyboard/mouse and touch (virtual joystick + buttons).
 
+## Typography
+
+The UI uses **San Francisco** on Apple devices (through the system font stack, the only licensed way to use SF on the web) and **Google Sans Flex** everywhere else (SIL Open Font License, self-hosted in `public/fonts`, about 77 KB). The same stack is used for text drawn into the 3D world: name tags, signs and shirts.
+
 ## Run it
 
 Requires Node 18+.

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { DEFAULT_AVATAR, sanitizeAvatar } from './catalog.js';
+import { font, EMOJI_FONT } from './fonts.js';
 
 const BODIES = {
   classic: { legH: 0.62, legW: 0.3, torsoH: 0.62, torsoW: 0.66, torsoD: 0.34, armW: 0.26, head: 0.5 },
@@ -52,7 +53,7 @@ function faceTex(face) {
       case 'sleepy':
         mouth(() => { x.moveTo(34, 54); x.lineTo(54, 54); x.moveTo(74, 54); x.lineTo(94, 54); });
         x.fillStyle = ink; x.beginPath(); x.arc(64, 84, 5, 0, Math.PI * 2); x.fill();
-        x.font = 'bold 22px sans-serif'; x.fillText('z', 98, 30); x.font = 'bold 14px sans-serif'; x.fillText('z', 110, 18); break;
+        x.font = font(800, 22); x.fillText('z', 98, 30); x.font = font(800, 14); x.fillText('z', 110, 18); break;
       case 'angry': eye(44, 56, 7, 8); eye(84, 56, 7, 8); brows(6); mouth(() => x.arc(64, 96, 14, 1.2 * Math.PI, 1.8 * Math.PI)); break;
       case 'tongue':
         eye(44, 52); closed(84, 52); mouth(() => x.arc(64, 70, 18, 0.15 * Math.PI, 0.85 * Math.PI));
@@ -96,7 +97,7 @@ function shirtTex(style, c1, c2, side) {
     }
     if (style === 'jersey') {
       x.fillStyle = c2; x.fillRect(0, 0, w, 10);
-      if (front || back) { x.font = `bold ${back ? 76 : 50}px "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(back ? '7' : 'PV', 64, 70); }
+      if (front || back) { x.font = font(900, back ? 76 : 50, true); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(back ? '7' : 'PV', 64, 70); }
     }
     if (style === 'hoodie') {
       if (front) {
@@ -135,11 +136,10 @@ function nameSprite(name, { level = 0, verified = false } = {}) {
   const c = document.createElement('canvas');
   c.width = 320; c.height = 72;
   const x = c.getContext('2d');
-  x.font = 'bold 30px "Baloo 2", "Trebuchet MS", sans-serif';
   const badge = level ? `Lv ${level}` : '';
-  x.font = 'bold 30px sans-serif';
+  x.font = font(700, 30, true);
   const nw = x.measureText(name).width;
-  x.font = 'bold 22px sans-serif';
+  x.font = font(700, 21);
   const bw = badge ? x.measureText(badge).width + 18 : 0;
   const total = Math.min(316, nw + 28 + (bw ? bw + 8 : 0) + (verified ? 26 : 0));
   const left = (320 - total) / 2;
@@ -148,10 +148,10 @@ function nameSprite(name, { level = 0, verified = false } = {}) {
   let cx = left + 14;
   if (bw) {
     x.fillStyle = '#ffd23f'; x.beginPath(); x.roundRect(cx - 4, 21, bw, 28, 14); x.fill();
-    x.fillStyle = '#3a2400'; x.font = 'bold 22px sans-serif'; x.textBaseline = 'middle'; x.fillText(badge, cx + 5, 36);
+    x.fillStyle = '#3a2400'; x.font = font(700, 21); x.textBaseline = 'middle'; x.fillText(badge, cx + 5, 36);
     cx += bw + 6;
   }
-  x.fillStyle = '#fff'; x.font = 'bold 30px sans-serif'; x.textBaseline = 'middle'; x.fillText(name, cx, 36);
+  x.fillStyle = '#fff'; x.font = font(700, 30, true); x.textBaseline = 'middle'; x.fillText(name, cx, 36);
   cx += nw + 6;
   if (verified) { x.fillStyle = '#4ea8ff'; x.beginPath(); x.arc(cx + 10, 35, 11, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(cx + 5, 35); x.lineTo(cx + 9, 40); x.lineTo(cx + 16, 30); x.stroke(); }
   const tex = new THREE.CanvasTexture(c);
@@ -421,7 +421,7 @@ function emojiSprite(icon) {
   const x = c.getContext('2d');
   x.fillStyle = 'rgba(255,255,255,0.95)'; x.beginPath(); x.arc(64, 58, 50, 0, 7); x.fill();
   x.beginPath(); x.moveTo(50, 100); x.lineTo(64, 124); x.lineTo(78, 100); x.fill();
-  x.font = '64px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `64px ${EMOJI_FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText(icon, 64, 62);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));

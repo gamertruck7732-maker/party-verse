@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { rng } from '../util.js';
 import { snapshot } from '../physics.js';
+import { font } from '../fonts.js';
 
 const geoCache = new Map();
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -119,7 +120,7 @@ export class Level {
     if (label) {
       const c = document.createElement('canvas'); c.width = 512; c.height = 64;
       const x2 = c.getContext('2d'); x2.fillStyle = color; x2.fillRect(0, 0, 512, 64);
-      x2.fillStyle = '#fff'; x2.font = 'bold 44px "Baloo 2", sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
+      x2.fillStyle = '#fff'; x2.font = font(800, 42, true); x2.letterSpacing = '-0.5px'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
       x2.fillText(label, 256, 34);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
       for (const side of [0.51, -0.51]) {

@@ -16,6 +16,8 @@ export class Input {
       this.keys.add(e.code);
       if (e.code === 'Space') { this.jumpPressed = true; e.preventDefault(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') this.divePressed = true;
+      if (e.code === 'KeyQ' || e.code === 'KeyR') this.powerPressed = true;
+      if (/^Digit[1-8]$/.test(e.code)) this.emotePressed = +e.code.slice(5) - 1;
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -112,6 +114,7 @@ export class Input {
     };
     hold('btnJump', () => { this.jumpPressed = true; this.touchJump = true; navigator.vibrate?.(8); }, () => { this.touchJump = false; });
     hold('btnDive', () => { this.divePressed = true; navigator.vibrate?.(12); });
+    hold('btnPower', () => { this.powerPressed = true; navigator.vibrate?.(20); });
     // stop iOS pinch-zoom / double-tap zoom / long-press menus on the game
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -132,8 +135,9 @@ export class Input {
     return { x: fx * f + rx * s, z: fz * f + rz * s };
   }
   consume() {
-    const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed;
-    this.jumpPressed = false; this.divePressed = false;
-    return { jump: j, dive: d, jumpHeld: this.enabled && (this.keys.has('Space') || this.touchJump) };
+    const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed, pw = this.enabled && this.powerPressed;
+    const em = this.emotePressed ?? null;
+    this.jumpPressed = false; this.divePressed = false; this.powerPressed = false; this.emotePressed = null;
+    return { jump: j, dive: d, power: pw, emote: em, jumpHeld: this.enabled && (this.keys.has('Space') || this.touchJump) };
   }
 }

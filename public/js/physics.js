@@ -30,13 +30,19 @@ export class Body {
     this.stats = null;     // item abilities (see catalog.abilitiesOf); null = none
     this.airJumpsLeft = 0;
     this.fuel = 0;
+    // power effect timers (seconds left)
+    this.boostT = 0; this.floatT = 0; this.sprintT = 0; this.shieldT = 0; this.frozenT = 0;
+    this.pounding = false;
+    this.speedMult = 1;    // game modifiers (e.g. bomb holders run faster)
   }
+  freeze(secs) { if (this.shieldT > 0) return false; this.frozenT = secs; this.vel.x = 0; this.vel.z = 0; this.diving = false; this.events.push('frozen'); return true; }
   teleport(x, y, z, ry = this.ry) {
     Object.assign(this.pos, { x, y, z });
     Object.assign(this.vel, { x: 0, y: 0, z: 0 });
     this.ry = ry; this.diving = false; this.stun = 0; this.ground = null; this.onGround = false;
   }
   knock(dx, dz, strength, up = 6) {
+    if (this.shieldT > 0) { this.events.push('blocked'); return; }
     const st = this.stats;
     if (st) { strength *= 1 - st.knockResist; up *= 1 - st.knockResist * 0.5; }
     const l = Math.hypot(dx, dz) || 1;
@@ -72,6 +78,7 @@ export function step(b, move, act, colliders, dt) {
   if (b.onGround && st) { b.airJumpsLeft = st.airJumps; b.fuel = st.jetpack; }
   // 2. timers
   b.stun = Math.max(0, b.stun - dt);
+  for (const k of ['boostT', 'floatT', 'sprintT', 'shieldT', 'frozenT']) if (b[k] > 0) b[k] = Math.max(0, b[k] - dt);
   b.coyote = b.onGround ? 0.1 : Math.max(0, b.coyote - dt);
   b.jumpBuffer = act.jump ? 0.12 : Math.max(0, b.jumpBuffer - dt);
 
@@ -79,9 +86,10 @@ export function step(b, move, act, colliders, dt) {
   const ml = Math.hypot(move.x, move.z);
   const control = b.diving ? 0.15 : b.stun > 0 ? 0.25 : 1;
   const accel = (b.onGround ? 60 : 22) * control;
-  const run = RUN_SPEED * (st ? st.speed : 1);
+  const run = RUN_SPEED * (st ? st.speed : 1) * (b.sprintT > 0 ? 1.4 : 1) * b.speedMult;
   const tx = move.x * run, tz = move.z * run;
-  if (!b.diving) {
+  if (b.frozenT > 0) { const f = Math.exp(-8 * dt); b.vel.x *= f; b.vel.z *= f; }
+  else if (!b.diving && b.boostT <= 0) {
     const dvx = tx - b.vel.x, dvz = tz - b.vel.z;
     const dl = Math.hypot(dvx, dvz);
     const maxDv = accel * dt;
@@ -90,7 +98,7 @@ export function step(b, move, act, colliders, dt) {
       if (dl <= maxDv) { b.vel.x = tx; b.vel.z = tz; } else { b.vel.x += dvx / dl * maxDv; b.vel.z += dvz / dl * maxDv; }
     }
   }
-  if (ml > 0.1 && !b.diving && b.stun <= 0) {
+  if (ml > 0.1 && !b.diving && b.stun <= 0 && b.frozenT <= 0 && b.boostT <= 0) {
     const target = Math.atan2(move.x, move.z);
     let d = target - b.ry;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -99,14 +107,14 @@ export function step(b, move, act, colliders, dt) {
 
   // 4. jump / dive
   const jv = JUMP_VEL * (st ? st.jump : 1);
-  if (b.jumpBuffer > 0 && b.coyote > 0 && !b.diving && b.stun <= 0) {
+  if (b.jumpBuffer > 0 && b.coyote > 0 && !b.diving && b.stun <= 0 && b.frozenT <= 0) {
     b.vel.y = jv; b.onGround = false; b.ground = null; b.coyote = 0; b.jumpBuffer = 0;
     b.events.push('jump');
   } else if (act.jump && !b.onGround && b.coyote <= 0 && b.airJumpsLeft > 0 && b.stun <= 0 && !b.diving) {
     b.vel.y = jv * 0.9; b.airJumpsLeft--; b.jumpBuffer = 0;           // double jump
     b.events.push('airjump');
   }
-  if (act.dive && !b.diving && b.stun <= 0) {
+  if (act.dive && !b.diving && b.stun <= 0 && b.frozenT <= 0) {
     b.diving = true;
     const fx = Math.sin(b.ry), fz = Math.cos(b.ry);
     const dv = 11 * (st ? st.diveBoost : 1);
@@ -117,7 +125,8 @@ export function step(b, move, act, colliders, dt) {
   }
 
   // 5. integrate
-  b.vel.y += GRAVITY * dt;
+  b.vel.y += GRAVITY * dt * (b.floatT > 0 ? 0.35 : 1);
+  if (b.pounding && !b.onGround && b.vel.y < 3) b.vel.y = -28;    // ground pound slam
   if (st && !b.onGround && act.jumpHeld && !b.diving) {
     if (st.jetpack && b.fuel > 0 && b.airTime > 0.15) {        // jetpack thrust
       b.vel.y = Math.min(b.vel.y + 42 * dt, 3.5); b.fuel -= dt; b.jetting = true;
@@ -147,6 +156,7 @@ export function step(b, move, act, colliders, dt) {
     } else {
       b.onGround = true;
       if (!wasGround && b.airTime > 0.15) b.events.push('land');
+      if (b.pounding) { b.pounding = false; b.events.push('pound'); }
       if (b.diving) { b.diving = false; if (!(st && st.blink)) { b.stun = 0.35; b.vel.x *= 0.4; b.vel.z *= 0.4; } }
     }
   } else b.ground = null;

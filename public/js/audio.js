@@ -49,4 +49,12 @@ export const sfx = {
   out: () => [400, 300, 200].forEach((f, i) => tone({ f, d: 0.25, type: 'sawtooth', v: 0.15, delay: i * 0.15 })),
   win: () => [523, 659, 784, 659, 784, 1046].forEach((f, i) => tone({ f, d: 0.22, type: 'triangle', v: 0.3, delay: i * 0.12 })),
   respawn: () => tone({ f: 400, f2: 800, d: 0.25, type: 'triangle', v: 0.2 }),
+  power: () => { tone({ f: 220, f2: 880, d: 0.22, type: 'sawtooth', v: 0.12 }); noise(0.18, 0.12, 2000); },
+  shock: () => { tone({ f: 90, f2: 40, d: 0.35, type: 'sine', v: 0.5 }); noise(0.3, 0.25, 200); },
+  boom: () => { noise(0.6, 0.5, 60); tone({ f: 70, f2: 30, d: 0.6, type: 'sine', v: 0.6 }); },
+  coin: () => { tone({ f: 988, d: 0.07, type: 'square', v: 0.12 }); tone({ f: 1319, d: 0.16, type: 'square', v: 0.12, delay: 0.07 }); },
+  gem: () => [1046, 1319, 1568, 2093].forEach((f, i) => tone({ f, d: 0.12, type: 'triangle', v: 0.18, delay: i * 0.05 })),
+  freeze: () => { tone({ f: 1800, f2: 600, d: 0.4, type: 'triangle', v: 0.15 }); noise(0.3, 0.1, 4000); },
+  tick: () => tone({ f: 1400, d: 0.04, type: 'square', v: 0.08 }),
+  emote: () => tone({ f: 660, f2: 990, d: 0.12, type: 'triangle', v: 0.15 }),
 };

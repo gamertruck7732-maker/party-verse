@@ -1,5 +1,5 @@
 // Avatar editor panel: tabs of items + colour pickers, try-on preview, shop purchases.
-import { SLOTS, COLOR_SLOTS, SKIN_TONES, QUICK_COLORS, findItem, itemKey, isFree, canWear, randomAvatar, abilityFor, abilitiesOf } from './catalog.js';
+import { SLOTS, COLOR_SLOTS, SKIN_TONES, QUICK_COLORS, findItem, itemKey, isFree, canWear, randomAvatar, abilityFor, abilitiesOf, powerForItem, powerOf, POWERS } from './catalog.js';
 
 const TABS = [
   { id: 'body', label: '🧍 Body', slots: ['body'], colors: ['skin'] },
@@ -98,7 +98,8 @@ export class AvatarEditor {
     // abilities the current outfit gives
     const st = abilitiesOf(this.draft);
     const box = document.createElement('div'); box.className = 'ed-abils';
-    box.innerHTML = '<h4>Outfit abilities</h4>';
+    const pw = POWERS[powerOf(this.draft)];
+    box.innerHTML = `<h4>Outfit abilities</h4><div class="pw">⚡ Q power: ${pw.icon} ${pw.name}: ${pw.desc}</div>`;
     if (!st.list.length) box.insertAdjacentHTML('beforeend', '<div>None yet. Items with a ⚡ ability badge give special powers.</div>');
     for (const a of st.list) { const r = document.createElement('div'); r.textContent = `${a.icon} ${a.name}: ${a.desc}`; box.appendChild(r); }
     body.appendChild(box);
@@ -122,6 +123,8 @@ export class AvatarEditor {
     if (tag.textContent) d.appendChild(tag);
     const ab = abilityFor(slot, it.id);
     if (ab) { const a = document.createElement('span'); a.className = 'abil'; a.textContent = `${ab.icon} ${ab.desc}`; d.appendChild(a); d.title = `${ab.name}: ${ab.desc}`; }
+    const pw = powerForItem(slot, it.id);
+    if (pw) { const a = document.createElement('span'); a.className = 'abil power'; a.textContent = `⚡ Power: ${POWERS[pw].name}`; d.appendChild(a); d.title = (d.title ? d.title + ' · ' : '') + `Q power: ${POWERS[pw].desc}`; }
     if (it.price && !owned && acc.signedIn && !lvlLocked) {
       const b = document.createElement('button'); b.className = 'buy'; b.textContent = acc.coins >= it.price ? 'Buy' : 'Need coins';
       b.disabled = acc.coins < it.price;

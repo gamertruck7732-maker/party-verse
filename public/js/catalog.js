@@ -175,3 +175,46 @@ export function abilitiesOf(avatar) {
   return s;
 }
 
+
+// ---------- active powers (Q key / ⚡ button) ----------
+// Everyone has Dash. Some premium items replace it with a stronger signature power.
+// cd = cooldown in seconds. `targets` powers affect other players and are validated by the server.
+export const POWERS = {
+  dash:     { icon: '💨', name: 'Dash',            cd: 5,  desc: 'Burst forward' },
+  leap:     { icon: '🪽', name: 'Sky Leap',        cd: 8,  desc: 'Launch high into the air' },
+  rocket:   { icon: '🚀', name: 'Rocket Boost',    cd: 9,  desc: 'Blast up and forward' },
+  herodash: { icon: '🦸', name: 'Hero Dash',       cd: 6,  desc: 'Long dash that shrugs off hits' },
+  hop:      { icon: '🐰', name: 'Mega Hop',        cd: 5,  desc: 'A giant bunny jump' },
+  blink:    { icon: '🧙', name: 'Blink',           cd: 7,  desc: 'Teleport 5 m forward' },
+  float:    { icon: '🚁', name: 'Float',           cd: 9,  desc: 'Low gravity for 3 seconds' },
+  sprint:   { icon: '⚡', name: 'Sprint',          cd: 10, desc: '+40% speed for 3 seconds' },
+  shield:   { icon: '😇', name: 'Guardian Shield', cd: 14, desc: 'Immune to knockback and freezes for 3 seconds' },
+  pound:    { icon: '⚔️', name: 'Ground Pound',    cd: 9,  desc: 'Slam down and knock away everyone nearby', targets: true },
+  spin:     { icon: '🗡️', name: 'Spin Strike',     cd: 10, desc: 'Knock back everyone around you', targets: true },
+  shock:    { icon: '🎸', name: 'Shockwave',       cd: 9,  desc: 'Wide push on everyone nearby', targets: true },
+  lasso:    { icon: '🤠', name: 'Lasso',           cd: 10, desc: 'Yank the nearest player toward you', targets: true },
+  freeze:   { icon: '👑', name: 'Royal Freeze',    cd: 14, desc: 'Freeze the nearest player for 1.5 s', targets: true },
+};
+const POWER_ITEMS = [   // priority order: first match wins
+  ['back', 'wings', 'leap'], ['back', 'jetpack', 'rocket'], ['back', 'cape', 'herodash'], ['back', 'sword', 'spin'], ['back', 'guitar', 'shock'],
+  ['hat', 'crown', 'freeze'], ['hat', 'halo', 'shield'], ['hat', 'wizard', 'blink'], ['hat', 'viking', 'pound'], ['hat', 'cowboy', 'lasso'],
+  ['hat', 'headphones', 'shock'], ['hat', 'propeller', 'float'], ['hat', 'bunny', 'hop'], ['shirt', 'lightning', 'sprint'],
+];
+export const powerForItem = (slot, id) => POWER_ITEMS.find(([s, i]) => s === slot && i === id)?.[2] || null;
+export function powerOf(avatar) {
+  if (avatar) for (const [s, i, p] of POWER_ITEMS) if (avatar[s] === i) return p;
+  return 'dash';
+}
+
+// ---------- daily quests ----------
+export const QUESTS = {
+  play3:    { name: 'Play 3 rounds',            goal: 3,  reward: 60 },
+  qualify2: { name: 'Qualify 2 times',          goal: 2,  reward: 80 },
+  win1:     { name: 'Win a show',               goal: 1,  reward: 150 },
+  coins10:  { name: 'Grab 10 coins in Coin Rush', goal: 10, reward: 70 },
+  power5:   { name: 'Use your power 5 times',   goal: 5,  reward: 50 },
+  tag3:     { name: 'Pass the bomb 3 times',    goal: 3,  reward: 60 },
+  lava1:    { name: 'Survive Lava Climb',       goal: 1,  reward: 80 },
+  race1:    { name: 'Finish a race',            goal: 1,  reward: 50 },
+};
+export const levelUpReward = (lvl) => 50 * lvl;

@@ -64,6 +64,37 @@ input.code { width: 110px; text-transform: uppercase; text-align: center; font-w
 .item .abil { display: block; margin-top: 4px; font-size: 10.5px; font-weight: 800; color: #6a4cff; background: #f1edff; border-radius: 8px; padding: 2px 4px; line-height: 1.2; }
 .ed-abils { font-size: 12.5px; font-weight: 700; padding: 6px 2px 0; color: #4a3ab0; }
 .ed-abils div { padding: 1px 0; }
+.ed-abils .pw { color: #b05a00; }
+.item .abil.power { color: #b05a00; background: #fff4d6; }
+
+/* ---------- powers, emotes, feed, quests ---------- */
+.power-hud { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+  background: rgba(42, 35, 80, .82); color: #fff; padding: 7px 14px 7px 8px; border-radius: 999px; font-weight: 800; overflow: hidden; }
+.power-hud .key { background: #ffd23f; color: #3a2400; border-radius: 8px; padding: 1px 8px; font-size: 13px; }
+.power-hud .ico { font-size: 20px; }
+.power-hud .cd { position: absolute; inset: 0; background: rgba(0,0,0,.45); transform-origin: left; transform: scaleX(0); pointer-events: none; }
+.power-hud.ready { box-shadow: 0 0 0 3px rgba(255, 210, 63, .7); }
+body.touch .power-hud { display: none !important; }
+#btnPower { right: calc(146px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); width: 70px; height: 70px; font-size: 30px; overflow: hidden; background: rgba(255, 228, 120, .92); }
+#btnPower .cd { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(30,20,60,.6) var(--cd, 0%), transparent 0); pointer-events: none; }
+#btnEmote { right: calc(40px + env(safe-area-inset-right)); bottom: calc(216px + env(safe-area-inset-bottom)); width: 52px; height: 52px; font-size: 24px; }
+.emote-tray { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, 58px); gap: 8px;
+  background: rgba(42, 35, 80, .82); padding: 10px; border-radius: 20px; z-index: 12; }
+.emote-tray button { width: 58px; height: 58px; border-radius: 16px; border: 0; background: rgba(255,255,255,.92); font-size: 28px; cursor: pointer; }
+.emote-tray button small { display: block; font-size: 9px; font-weight: 800; color: var(--ink); font-family: var(--font); }
+.feed { position: fixed; top: calc(64px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; z-index: 4; }
+.feed div { background: rgba(42, 35, 80, .72); color: #fff; padding: 4px 11px; border-radius: 10px; font-size: 13px; font-weight: 700; animation: fadeOut 6s forwards; }
+.special { position: fixed; top: calc(60px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: var(--card); padding: 6px 16px; border-radius: 999px; font-weight: 900; font-size: 18px; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
+.special.danger { background: #ff4d6d; color: #fff; animation: pulse .5s infinite alternate; }
+@keyframes pulse { to { transform: translateX(-50%) scale(1.08); } }
+.quests { margin-top: 10px; background: #fffaf0; border-radius: 14px; padding: 8px 10px; font-size: 13px; }
+.quests h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .65; }
+.quests .q { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-weight: 700; }
+.quests .q .bar { flex: 1; height: 6px; background: #eee6ff; border-radius: 9px; overflow: hidden; }
+.quests .q .bar i { display: block; height: 100%; background: linear-gradient(90deg, #6bdb7b, #36d1c4); }
+.quests .q.done { opacity: .55; text-decoration: line-through; }
+.quests .q .rw { font-size: 11px; color: #b07800; white-space: nowrap; }
+.score-line { font-weight: 900; }
 
 /* ---------- modals ---------- */
 .modal { position: fixed; inset: 0; background: rgba(30, 15, 70, .45); display: flex; align-items: center; justify-content: center; z-index: 20; }
@@ -176,6 +207,7 @@ body.touch.playing:not(.editing) #touch { display: block; }
 body.touch #chat { display: none; }
 body.touch.chatting #chat { display: block; left: 50%; transform: translateX(-50%); bottom: auto; top: 70px; z-index: 30; }
 body.touch .help { display: none; }
+body.touch .feed { top: calc(110px + env(safe-area-inset-top)); }
 body.touch.playing .abilities { bottom: calc(150px + env(safe-area-inset-bottom)); left: calc(14px + env(safe-area-inset-left)); right: auto; align-items: flex-start; }
 body.touch .spectate { bottom: auto; top: 64px; }
 .mute.full { right: calc(62px + env(safe-area-inset-right)); }
@@ -244,5 +276,8 @@ body:not(.playing) .mute.full { display: none; }
   #btnJump { width: 88px; height: 88px; }
   #btnDive { width: 64px; height: 64px; right: calc(124px + env(safe-area-inset-right)); }
   #btnChat { bottom: calc(132px + env(safe-area-inset-bottom)); width: 46px; height: 46px; }
+  #btnEmote { bottom: calc(184px + env(safe-area-inset-bottom)); width: 46px; height: 46px; }
+  #btnPower { width: 60px; height: 60px; bottom: calc(100px + env(safe-area-inset-bottom)); right: calc(126px + env(safe-area-inset-right)); font-size: 26px; }
+  .feed { display: none; }
   #stickHint { bottom: calc(150px + env(safe-area-inset-bottom)); }
 }

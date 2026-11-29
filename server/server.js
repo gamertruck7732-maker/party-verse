@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GAMES, planRound } from './games.js';
 import * as acct from './accounts.js';
-import { sanitizeAvatar, randomAvatar, abilitiesOf } from '../public/js/catalog.js';
+import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf } from '../public/js/catalog.js';
+import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -183,11 +184,13 @@ class Room {
       seed: Math.floor(Math.random() * 1e9), startAt, endAt: startAt + g.duration * 1000,
       participants: [...s.alive], status: new Map([...s.alive].map(id => [id, 'alive'])),
       finishOrder: [], outOrder: [], tiles: new Map(), ended: false,
+      scores: new Map([...s.alive].map(id => [id, 0])), coins: new Map(), coinSeq: 0,
+      bomb: { holders: new Set(), fuseAt: 0, wave: 0, gotAt: new Map(), lastFrom: new Map() },
     };
     this.state = 'intro';
     this.broadcast(this.roundIntroMsg());
     this.sync();
-    this.later(startAt - now(), () => { this.state = 'playing'; this.sync(); });
+    this.later(startAt - now(), () => { this.state = 'playing'; this.sync(); this.startGameLogic(); });
     this.later(this.round.endAt - now(), () => this.endRound('time'));
   }
 
@@ -200,7 +203,58 @@ class Room {
       bots: r.participants.filter(id => this.players.get(id)?.bot).map(id => ({ id, skill: this.players.get(id).skill })),
       tiles: [...r.tiles.entries()],
       status: [...r.status.entries()],
+      coins: [...r.coins.entries()].map(([c, k]) => [c, k.spot, k.value]),
+      scores: [...r.scores.entries()],
+      bomb: { holders: [...r.bomb.holders], fuseAt: r.bomb.fuseAt },
     };
+  }
+
+  // ---------- per-game server logic ----------
+  startGameLogic() {
+    const r = this.round;
+    if (!r) return;
+    if (r.game === 'coinrush') for (let i = 0; i < 14; i++) this.spawnCoin();
+    if (r.game === 'bombtag') this.startBombWave(18);
+  }
+  spawnCoin() {
+    const r = this.round;
+    if (!r || r.ended || r.game !== 'coinrush') return;
+    const used = new Set([...r.coins.values()].map(k => k.spot));
+    const free = COIN_SPOTS.map((_, i) => i).filter(i => !used.has(i));
+    if (!free.length) return;
+    const spot = free[Math.floor(Math.random() * free.length)];
+    const c = ++r.coinSeq, value = Math.random() < 0.12 ? 5 : 1;
+    r.coins.set(c, { spot, value });
+    this.broadcast({ t: 'coinSpawn', c, s: spot, v: value });
+  }
+  startBombWave(fuseSecs) {
+    const r = this.round;
+    if (!r || r.ended) return;
+    const alive = this.aliveIds();
+    if (alive.length <= r.qualify) return;
+    const n = Math.max(1, Math.floor(alive.length / 4));
+    const b = r.bomb;
+    b.holders = new Set(alive.sort(() => Math.random() - 0.5).slice(0, n));
+    b.fuseAt = now() + fuseSecs * 1000;
+    b.wave++;
+    const wave = b.wave;
+    for (const id of b.holders) b.gotAt.set(id, now());
+    this.broadcast({ t: 'bomb', holders: [...b.holders], fuseAt: b.fuseAt, wave });
+    this.later(fuseSecs * 1000, () => this.bombExplode(wave));
+  }
+  bombExplode(wave) {
+    const r = this.round;
+    if (!r || r.ended || r.bomb.wave !== wave) return;
+    const boom = [...r.bomb.holders].filter(id => r.status.get(id) === 'alive');
+    r.bomb.holders.clear(); r.bomb.fuseAt = 0;
+    this.broadcast({ t: 'bomb', holders: [], fuseAt: 0, boom });
+    for (const id of boom) this.onOut(id);
+    if (!r.ended) this.later(2500, () => { if (this.round === r) this.startBombWave(Math.max(10, 18 - r.bomb.wave * 2)); });
+  }
+  quest(p, key, n = 1) {
+    if (!p || p.bot || !p.user) return;
+    const done = acct.questProgress(p.user, key, n);
+    this.send(p, { t: 'quests', quests: p.user.quests, done, profile: acct.publicProfile(p.user) });
   }
 
   aliveIds() { return [...this.round.status].filter(([, s]) => s === 'alive').map(([id]) => id); }
@@ -220,6 +274,15 @@ class Room {
     r.status.set(id, 'out');
     r.outOrder.push(id);
     this.broadcast({ t: 'out', id, alive: this.aliveIds().length });
+    if (r.game === 'bombtag' && r.bomb.holders.delete(id) && r.bomb.holders.size === 0 && r.bomb.fuseAt) {
+      // the last bomb carrier fell off: hand the bomb to someone else so the wave keeps going
+      const alive = this.aliveIds();
+      if (alive.length > r.qualify) {
+        const nid = alive[Math.floor(Math.random() * alive.length)];
+        r.bomb.holders.add(nid); r.bomb.gotAt.set(nid, now());
+        this.broadcast({ t: 'bomb', holders: [nid], fuseAt: r.bomb.fuseAt });
+      }
+    }
     this.checkRoundEnd();
   }
 
@@ -229,6 +292,8 @@ class Room {
     if (r.type === 'race') {
       const stillRacing = this.aliveIds().length;
       if (r.finishOrder.length >= r.qualify || stillRacing === 0) this.endRound('done');
+    } else if (r.type === 'score') {
+      // score games end on the timer
     } else {
       if (this.aliveIds().length <= r.qualify) this.endRound('done');
     }
@@ -241,13 +306,20 @@ class Room {
     this.clearTimers();
     let qualified;
     if (r.type === 'race') qualified = r.finishOrder.slice(0, r.qualify);
-    else qualified = this.aliveIds();
+    else if (r.type === 'score') {
+      qualified = r.participants.filter(id => this.players.has(id))
+        .sort((a, b) => (r.scores.get(b) || 0) - (r.scores.get(a) || 0) || Math.random() - 0.5).slice(0, r.qualify);
+    } else {
+      qualified = this.aliveIds();
+      // everyone fell at once: the ones who lasted longest go through
+      if (!qualified.length && r.outOrder.length) qualified = r.outOrder.slice(-r.qualify).reverse();
+    }
     qualified = qualified.filter(id => this.players.has(id));
     const eliminated = r.participants.filter(id => !qualified.includes(id));
     this.show.alive = new Set(qualified);
     this.show.roundIndex++;
     this.state = 'results';
-    this.broadcast({ t: 'roundEnd', reason, qualified, eliminated, game: r.game });
+    this.broadcast({ t: 'roundEnd', reason, qualified, eliminated, game: r.game, scores: r.type === 'score' ? [...r.scores.entries()] : null });
     for (const id of r.participants) {
       const p = this.players.get(id);
       if (!p || p.bot || !p.user) continue;
@@ -255,6 +327,12 @@ class Room {
       const keys = ['playRound'];
       if (qualified.includes(id)) { keys.push('qualify'); p.user.qualified++; }
       this.reward(p, keys);
+      this.quest(p, 'play3');
+      if (qualified.includes(id)) {
+        this.quest(p, 'qualify2');
+        if (r.type === 'race') this.quest(p, 'race1');
+        if (r.game === 'lava') this.quest(p, 'lava1');
+      }
     }
     this.sync();
     this.later(5500, () => {
@@ -271,7 +349,7 @@ class Room {
     this.state = 'podium';
     const w = this.players.get(winnerId);
     if (w) w.wins = (w.wins || 0) + 1;
-    if (w && w.user) { w.user.wins++; this.reward(w, ['winShow']); }
+    if (w && w.user) { w.user.wins++; this.reward(w, ['winShow']); this.quest(w, 'win1'); }
     this.broadcast({ t: 'podium', winner: winnerId || null, name: w ? w.name : null });
     this.sync();
     this.later(7000, () => this.toLobby());
@@ -441,14 +519,76 @@ wss.on('connection', (ws) => {
         const attacker = room.players.get(m.from);
         const power = attacker && !attacker.bot ? abilitiesOf(attacker.avatar).hitPower : 1;   // from real items, not the client
         if (dest) room.send(dest, { t: 'hit', id: m.id, from: m.from, d: m.d, p: power });
+        const r = room.round;
+        if (r && r.game === 'coinrush' && room.state === 'playing') {        // dive hits steal coins
+          const n = Math.min(2, r.scores.get(m.id) || 0);
+          if (n > 0) {
+            r.scores.set(m.id, r.scores.get(m.id) - n); r.scores.set(m.from, (r.scores.get(m.from) || 0) + n);
+            room.broadcast({ t: 'scores', s: [[m.id, r.scores.get(m.id)], [m.from, r.scores.get(m.from)]], steal: { from: m.from, to: m.id, n } });
+          }
+        }
+        break;
+      }
+      case 'power': {
+        if (!room || !owns(m.id) || !POWERS[m.kind]) return;
+        const who = room.players.get(m.id);
+        if (!who) return;
+        const allowed = who.bot ? 'dash' : powerOf(who.avatar);
+        if (m.kind !== allowed) return;                     // you can only use the power your items give you
+        who.powerAt ??= 0;
+        if (!m.impact) {
+          if (now() - who.powerAt < POWERS[m.kind].cd * 1000 * 0.75) return;   // cooldown (with lag slack)
+          who.powerAt = now();
+          room.quest(who, 'power5');
+        }
+        if (POWERS[m.kind].targets && Array.isArray(m.targets)) {
+          for (const tg of m.targets.slice(0, 16)) {
+            const target = room.players.get(tg.id);
+            if (!target || (room.round && room.round.status.get(tg.id) !== 'alive' && room.state !== 'lobby')) continue;
+            const dest = target.bot ? room.players.get(target.owner) : target;
+            if (dest) room.send(dest, { t: 'fx', kind: m.kind, id: tg.id, from: m.id, d: tg.d });
+          }
+        }
+        const vfx = JSON.stringify({ t: 'power', id: m.id, kind: m.kind, p: m.p, to: m.to, impact: !!m.impact });
+        for (const h of room.humans()) if (h !== p && h.ws.readyState === 1) h.ws.send(vfx);
+        break;
+      }
+      case 'tag': {
+        const r = room?.round;
+        if (!r || r.game !== 'bombtag' || room.state !== 'playing' || !owns(m.from)) return;
+        const b = r.bomb, t = now();
+        if (!b.holders.has(m.from) || b.holders.has(m.to) || r.status.get(m.to) !== 'alive') return;
+        if ((b.gotAt.get(m.from) || 0) > t - 600) return;                                   // just caught it
+        if (b.lastFrom.get(m.from) === m.to && (b.gotAt.get(m.from) || 0) > t - 3000) return;  // no instant tag-backs
+        const A = room.players.get(m.from)?.state, B = room.players.get(m.to)?.state;
+        if (A && B && Math.hypot(A[0] - B[0], A[2] - B[2]) > 3.5) return;                     // must actually be close
+        b.holders.delete(m.from); b.holders.add(m.to); b.gotAt.set(m.to, t); b.lastFrom.set(m.to, m.from);
+        room.broadcast({ t: 'bomb', holders: [...b.holders], fuseAt: b.fuseAt, pass: [m.from, m.to] });
+        room.quest(room.players.get(m.from), 'tag3');
+        break;
+      }
+      case 'coin': {
+        const r = room?.round;
+        if (!r || r.game !== 'coinrush' || room.state !== 'playing' || !owns(m.id) || r.status.get(m.id) !== 'alive') return;
+        const k = r.coins.get(m.c);
+        if (!k) return;
+        const st = room.players.get(m.id)?.state, [x, , z] = COIN_SPOTS[k.spot];
+        if (st && Math.hypot(st[0] - x, st[2] - z) > 4) return;                               // must be near the coin
+        r.coins.delete(m.c);
+        r.scores.set(m.id, (r.scores.get(m.id) || 0) + k.value);
+        room.broadcast({ t: 'coinTaken', c: m.c, by: m.id, score: r.scores.get(m.id), v: k.value });
+        room.quest(room.players.get(m.id), 'coins10', k.value);
+        room.later(1200, () => room.spawnCoin());
         break;
       }
       case 'chat':
         if (room) room.broadcast({ t: 'chat', name: p.name, color: p.avatar?.shirtColor || '#ffffff', text: clean(m.text, 120) });
         break;
-      case 'emote':
-        if (room) room.broadcast({ t: 'emote', id: p.id, e: clean(m.e, 4) });
+      case 'emote': {
+        const e = m.e | 0;
+        if (room && e >= 0 && e < 8 && now() - (p.emoteAt || 0) > 800) { p.emoteAt = now(); room.broadcast({ t: 'emote', id: p.id, e }); }
         break;
+      }
     }
   });
 

@@ -411,6 +411,37 @@ function buildBack(type, d, accent) {
   return g;
 }
 
+// ---------------- emotes ----------------
+export const EMOTES = [
+  { icon: '👋', name: 'Wave' }, { icon: '🕺', name: 'Dance' }, { icon: '🎉', name: 'Cheer' }, { icon: '😂', name: 'Laugh' },
+  { icon: '👍', name: 'Nice' }, { icon: '😡', name: 'Grr' }, { icon: '❤️', name: 'Love' }, { icon: '😴', name: 'Sleepy' },
+];
+function emojiSprite(icon) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgba(255,255,255,0.95)'; x.beginPath(); x.arc(64, 58, 50, 0, 7); x.fill();
+  x.beginPath(); x.moveTo(50, 100); x.lineTo(64, 124); x.lineTo(78, 100); x.fill();
+  x.font = '64px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(icon, 64, 62);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(0.9, 0.9, 1); sp.renderOrder = 11;
+  return sp;
+}
+function bombMesh() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({ color: '#1e1e2e', roughness: 0.3, metalness: 0.3 }));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 10), new THREE.MeshStandardMaterial({ color: '#555' }));
+  cap.position.y = 0.36;
+  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#c8a165' }));
+  fuse.position.set(0.05, 0.5, 0); fuse.rotation.z = -0.4;
+  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffb020' }));
+  spark.position.set(0.1, 0.6, 0); spark.name = 'spark';
+  g.add(body, cap, fuse, spark);
+  g.userData.body = body;
+  return g;
+}
+
 // ---------------- the character ----------------
 export class Character {
   constructor({ name = 'Player', avatar = DEFAULT_AVATAR, showName = true, level = 0, verified = false } = {}) {
@@ -421,6 +452,8 @@ export class Character {
     this.showName = showName;
     this.t = Math.random() * 10;
     this.squash = 0; this.lastGround = true;
+    this.emoteT = 0; this.emoteKind = 0;
+    this.status = { bomb: false, shield: false, frozen: false };
     this.build(sanitizeAvatar(avatar, { trusted: true }));
   }
   build(av) {
@@ -470,6 +503,25 @@ export class Character {
     this.height = d.legH + d.torsoH + h;
     if (this.showName) this.makeTag();
     R.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    // status effect visuals (live on root so they don't tilt with the body)
+    for (const k of ['bombG', 'shieldM', 'iceM']) if (this[k]) { this.root.remove(this[k]); }
+    this.bombG = bombMesh(); this.bombG.position.y = this.height + 0.55; this.bombG.visible = this.status.bomb;
+    this.shieldM = new THREE.Mesh(new THREE.SphereGeometry(1.05, 20, 14), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.shieldM.position.y = this.height / 2; this.shieldM.scale.y = this.height / 1.7; this.shieldM.visible = this.status.shield;
+    this.iceM = new THREE.Mesh(new THREE.BoxGeometry(1.2, this.height + 0.2, 1.0), new THREE.MeshStandardMaterial({ color: '#bff4ff', transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.1, depthWrite: false }));
+    this.iceM.position.y = this.height / 2; this.iceM.visible = this.status.frozen;
+    this.root.add(this.bombG, this.shieldM, this.iceM);
+  }
+  setStatus(st) {
+    Object.assign(this.status, st);
+    if (this.bombG) { this.bombG.visible = !!this.status.bomb; this.shieldM.visible = !!this.status.shield; this.iceM.visible = !!this.status.frozen; }
+  }
+  emote(i) {
+    this.emoteT = 2.6; this.emoteKind = i;
+    if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); }
+    this.bubble = emojiSprite(EMOTES[i]?.icon || '❓');
+    this.bubble.position.y = this.height + (this.showName ? 1.05 : 0.7);
+    this.root.add(this.bubble);
   }
   makeTag() {
     if (this.tag) { this.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
@@ -515,6 +567,26 @@ export class Character {
     const sy = 1 - this.squash * 0.15;
     this.rig.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
     this.headG.rotation.y = Math.sin(this.t * 0.7) * 0.08 * (1 - run);
+    // emotes override the pose for a moment
+    if (this.emoteT > 0) {
+      this.emoteT -= dt;
+      const e = this.emoteKind, tt = this.t;
+      const [la, ra] = this.arms;
+      if (e === 0) { ra.rotation.x = -2.7; ra.rotation.z = 0.3 + Math.sin(tt * 10) * 0.35; }
+      else if (e === 1) { la.rotation.x = -1.6 + Math.sin(tt * 8) * 1.2; ra.rotation.x = -1.6 - Math.sin(tt * 8) * 1.2; this.rig.rotation.y = Math.sin(tt * 4) * 0.5; this.legs[0].rotation.x = Math.sin(tt * 8) * 0.4; this.legs[1].rotation.x = -Math.sin(tt * 8) * 0.4; }
+      else if (e === 2) { la.rotation.x = ra.rotation.x = -2.9; la.rotation.z = -0.4; ra.rotation.z = 0.4; this.rig.position.y = Math.abs(Math.sin(tt * 9)) * 0.35; }
+      else if (e === 3) { la.rotation.x = ra.rotation.x = -0.6; this.rig.rotation.x = Math.sin(tt * 14) * 0.12 - 0.1; this.headG.rotation.x = -0.25; }
+      else { this.rig.position.y = Math.max(0, Math.sin(tt * 6)) * 0.15; }
+      if (this.emoteT <= 0) { this.rig.rotation.y = 0; this.headG.rotation.x = 0; if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble = null; } }
+      else if (this.bubble) this.bubble.position.y = this.height + (this.showName ? 1.05 : 0.7) + Math.sin(tt * 4) * 0.05;
+    }
+    if (this.bombG?.visible) {
+      this.bombG.position.y = this.height + 0.55 + Math.sin(this.t * 6) * 0.06;
+      const sp = this.bombG.getObjectByName('spark'); sp.scale.setScalar(0.7 + Math.random() * 0.8);
+      const urgent = this.fuseLeft !== undefined && this.fuseLeft < 5;
+      this.bombG.userData.body.material.emissive.set(urgent && Math.sin(this.t * 20) > 0 ? '#ff2200' : '#000000');
+    }
+    if (this.shieldM?.visible) this.shieldM.material.opacity = 0.22 + Math.sin(this.t * 8) * 0.08;
     // accessory animation
     const spin = this.rig.getObjectByName('spin'); if (spin) spin.rotation.y += dt * (8 + run * 20);
     const cape = this.rig.getObjectByName('cape'); if (cape) cape.rotation.x = L(cape.rotation.x, 0.08 + run * 0.6 + (grounded ? 0 : 0.5), k * 0.5);

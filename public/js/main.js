@@ -4,11 +4,14 @@ import { World } from './world.js';
 import { Net } from './net.js';
 import { Input } from './input.js';
 import { Body, step, separate } from './physics.js';
-import { Character } from './character.js';
+import { Character, EMOTES } from './character.js';
+import { FX } from './fx.js';
+import { usePower, poundImpact, applyFx, playFx, tickPower } from './powers.js';
 import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted } from './audio.js';
 import { angleLerp } from './util.js';
-import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf } from './catalog.js';
+import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS } from './catalog.js';
+import { COIN_SPOTS } from './levels/coinspots.js';
 import { Auth } from './auth.js';
 import { AvatarEditor } from './editor.js';
 
@@ -48,6 +51,8 @@ const G = {
 };
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
 world.scene.add(me.char.root);
+const fx = new FX(world.scene, world.mobile);
+me.body.powerCd = 0;
 const isHost = () => G.room && G.room.hostId === net.id;
 const playerInfo = (id) => G.room?.players.find(p => p.id === id);
 const myName = () => account ? account.username : profile.name;
@@ -59,6 +64,10 @@ function loadLevel(id, seed = 1) {
   G.level = new LEVELS[id](world.scene, seed);
   G.level.id = id;
   G.level.now = () => net.serverNow();
+  G.level.fx = fx;
+  G.bomb = { holders: new Set(), fuseAt: 0 };
+  if (G.level.bomb) G.level.bomb.holders = G.bomb.holders;
+  G.scores = new Map(); G.coinPending = new Set(); G.tagAt = new Map();
   world.setTheme(...G.level.theme);
   G.levelLoadedAt = performance.now();
   G.sentTiles.clear();
@@ -138,6 +147,17 @@ function buildMenu() {
   $('playlist').onchange = (e) => net.send({ t: 'settings', playlist: e.target.value });
   $('fillBots').onchange = (e) => net.send({ t: 'settings', fillBots: e.target.checked });
   $('btnMute').onclick = () => { G.muted = !G.muted; setMuted(G.muted); $('btnMute').textContent = G.muted ? '🔇' : '🔊'; };
+  // ---- emotes ----
+  const tray = $('emoteTray');
+  EMOTES.forEach((e, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = `${e.icon}<small>${i + 1} ${e.name}</small>`;
+    b.onclick = () => doEmote(i);
+    b.addEventListener('touchend', (ev) => { ev.preventDefault(); doEmote(i); });
+    tray.appendChild(b);
+  });
+  $('btnEmote').addEventListener('click', () => show('emoteTray', $('emoteTray').classList.contains('hidden')));
+  $('powerHud').addEventListener('click', () => { input.powerPressed = true; });
   // ---- mobile / tablet ----
   $('btnChat').addEventListener('click', () => {
     document.body.classList.add('chatting');
@@ -177,6 +197,39 @@ function refreshAbilities() {
     c.textContent = `${a.icon} ${a.name}`; el.appendChild(c);
   }
   show('abilities', st.list.length > 0 && G.mode !== 'menu');
+  G.myPower = powerOf(currentAvatar());
+  const P = POWERS[G.myPower];
+  $('powerHud').querySelector('.ico').textContent = P.icon;
+  $('powerHud').querySelector('.nm').textContent = P.name;
+  $('powerHud').title = P.desc;
+  $('btnPower').querySelector('.ico').textContent = P.icon;
+}
+
+// ---------- feed, emotes, quests ----------
+function addFeed(text) {
+  const el = document.createElement('div'); el.textContent = text;
+  const f = $('feed'); f.appendChild(el);
+  while (f.children.length > 5) f.firstChild.remove();
+  setTimeout(() => el.remove(), 6000);
+}
+function doEmote(i) {
+  me.char.emote(i); sfx.emote();
+  net.send({ t: 'emote', e: i });
+  show('emoteTray', false);
+}
+function renderQuests() {
+  const box = $('questBox');
+  const q = account?.quests;
+  if (!q || !q.list) { show('questBox', false); return; }
+  box.innerHTML = '<h4>Daily quests</h4>';
+  for (const it of q.list) {
+    const Q = QUESTS[it.id]; if (!Q) continue;
+    const row = document.createElement('div'); row.className = 'q' + (it.done ? ' done' : '');
+    row.innerHTML = `<span class="nm"></span><span class="bar"><i style="width:${Math.round(it.n / Q.goal * 100)}%"></i></span><span class="rw">${it.done ? '✓' : `${it.n}/${Q.goal}`} · 🪙${Q.reward}</span>`;
+    row.querySelector('.nm').textContent = Q.name;
+    box.appendChild(row);
+  }
+  show('questBox', true);
 }
 async function sendAuth() {
   if (!auth.user) return;
@@ -231,6 +284,7 @@ function renderAccount() {
       if (n && n.trim().length >= 2) net.send({ t: 'rename', name: n.trim() });
     };
   }
+  renderQuests();
   const w = $('wallet');
   w.textContent = account ? `🪙 ${account.coins} · Lv ${account.level}` : '';
   show('wallet', !!account && G.mode !== 'menu');
@@ -332,6 +386,7 @@ function enterHub() {
   input.enabled = true;
   show('menu', false); show('lobby', true); show('hud', false); show('intro', false); show('results', false); show('podium', false); show('chat', true);
   hideBanner();
+  show('special', false); show('emoteTray', false);
   renderLobby();
   renderAccount();
   refreshAbilities();
@@ -371,6 +426,13 @@ function startRound(m) {
   });
   if (isHost()) adoptBots(true);
   for (const [i, at] of m.tiles || []) G.level.setFall?.(i, at);
+  // per-game state for late joiners and fresh rounds
+  for (const [c, spot, v] of m.coins || []) G.level.addCoin?.(c, spot, v);
+  G.scores = new Map(m.scores || []);
+  if (m.bomb) setBomb(m.bomb.holders, m.bomb.fuseAt);
+  me.body.powerCd = 0;
+  for (const k of ['boostT', 'floatT', 'sprintT', 'shieldT', 'frozenT']) me.body[k] = 0;
+  me.body.pounding = false;
   input.enabled = false;
   me.char.root.visible = isPart && G.myStatus === 'alive';
   if (!isPart) { G.spectate = null; const sp = G.level.spawn(0, n); input.yaw = sp.ry + Math.PI; }
@@ -409,6 +471,7 @@ function adoptBots(fresh) {
     if (fresh || !a?.target) { const sp = G.level.spawn(i, n); body.teleport(sp.x, sp.y, sp.z, sp.ry); }
     else body.teleport(a.target.x, a.target.y + 0.2, a.target.z, a.target.ry);
     body.bestZ = body.pos.z; body.bestNode = 0;
+    body.powerCd = 2 + Math.random() * 3;
     G.bots.set(b.id, { id: b.id, body, skill: b.skill, mem: {}, stuck: 0, status: st, think: 0, act: { x: 0, z: 0, jump: false, dive: false } });
   }
 }
@@ -468,17 +531,84 @@ net.on('finished', (m) => {
   G.round.status.set(m.id, 'finished');
   const bot = G.bots.get(m.id); if (bot) bot.status = 'finished';
   if (m.id === net.id) {
+    fx.confetti(me.body.pos);
     G.myStatus = 'finished'; me.char.root.visible = false;
     banner(`QUALIFIED! #${m.place}`, 'good', 2500); sfx.qualify();
-  } else if (m.place === 1) toast(`${nameOf(m.id)} finished first!`);
+  } else addFeed(`🏁 ${nameOf(m.id)} qualified #${m.place}`);
 });
 net.on('out', (m) => {
   if (!G.round) return;
   G.round.status.set(m.id, 'out');
   const bot = G.bots.get(m.id); if (bot) bot.status = 'out';
   if (m.id === net.id) { G.myStatus = 'out'; me.char.root.visible = false; banner('ELIMINATED', 'bad', 2500); sfx.out(); }
+  else if (!G.bomb.holders.size || G.level?.id !== 'bombtag') addFeed(`❌ ${nameOf(m.id)} is out`);
 });
 net.on('tile', (m) => { G.level?.setFall?.(m.i, m.at); sfx.crack(); });
+
+// ----- powers & emotes -----
+const posOf = (id) => {
+  if (id === net.id) return me.body.pos;
+  const b = G.bots.get(id); if (b) return b.body.pos;
+  const a = G.avatars.get(id); return a ? a.char.root.position : null;
+};
+net.on('power', (m) => {
+  const p = { x: m.p[0], y: m.p[1], z: m.p[2] };
+  if (m.to) { p.tx = m.to[0]; p.ty = m.to[1]; p.tz = m.to[2]; }
+  if (m.impact) fx.shock(p, 4.2, '#ff9f43'); else playFx(fx, m.kind, p, { pos: posOf(m.id) || p });
+  const mp = me.body.pos;
+  if (Math.hypot(p.x - mp.x, p.z - mp.z) < 18) { if (m.impact || ['spin', 'shock'].includes(m.kind)) sfx.shock(); else if (m.kind === 'freeze') sfx.freeze(); }
+});
+net.on('fx', (m) => {
+  const body = m.id === net.id ? me.body : G.bots.get(m.id)?.body;
+  if (!body) return;
+  applyFx(m.kind, body, m.d || [0, 1]);
+  if (m.id === net.id) { if (m.kind === 'freeze') { sfx.freeze(); banner('🥶 FROZEN!', 'bad', 1000); } else sfx.hit(); }
+});
+net.on('emote', (m) => {
+  if (m.id === net.id) return;
+  G.avatars.get(m.id)?.char.emote(m.e);
+});
+// ----- Bomb Tag -----
+function setBomb(holders, fuseAt) {
+  G.bomb.holders.clear();
+  for (const id of holders || []) G.bomb.holders.add(id);
+  G.bomb.fuseAt = fuseAt;
+}
+net.on('bomb', (m) => {
+  const had = G.bomb.holders.has(net.id);
+  for (const id of m.boom || []) {
+    const p = posOf(id);
+    if (p) fx.boom(p);
+    addFeed(`💥 ${nameOf(id)} exploded!`);
+  }
+  if ((m.boom || []).length) sfx.boom();
+  setBomb(m.holders, m.fuseAt);
+  const has = G.bomb.holders.has(net.id);
+  if (m.pass) {
+    addFeed(`💣 ${nameOf(m.pass[0])} → ${nameOf(m.pass[1])}`);
+    if (m.pass[1] === net.id) { banner('💣 YOU HAVE THE BOMB!', 'bad', 1400); sfx.hit(); }
+    else if (m.pass[0] === net.id) { banner('PASSED IT!', 'good', 900); sfx.qualify(); }
+  } else if (has && !had) { banner('💣 YOU HAVE THE BOMB!', 'bad', 1600); sfx.hit(); }
+  else if (m.wave && !has && G.myStatus === 'alive') banner('RUN!', 'good', 900);
+});
+// ----- Coin Rush -----
+net.on('coinSpawn', (m) => G.level?.addCoin?.(m.c, m.s, m.v));
+net.on('coinTaken', (m) => {
+  const at = G.level?.removeCoin?.(m.c);
+  G.coinPending.delete(m.c);
+  G.scores.set(m.by, m.score);
+  if (at) fx.coin({ x: at[0], y: at[1] - 0.5, z: at[2] });
+  if (m.by === net.id) { m.v > 1 ? sfx.gem() : sfx.coin(); }
+});
+net.on('scores', (m) => {
+  for (const [id, n] of m.s) G.scores.set(id, n);
+  if (m.steal) { addFeed(`🪙 ${nameOf(m.steal.from)} stole ${m.steal.n} from ${nameOf(m.steal.to)}`); if (m.steal.to === net.id) banner(`-${m.steal.n} 🪙`, 'bad', 900); }
+});
+// ----- quests -----
+net.on('quests', (m) => {
+  if (m.profile && account) { account = { ...account, ...m.profile, avatar: account.avatar }; renderAccount(); }
+  for (const d of m.done || []) { setTimeout(() => { toast(`✅ Quest complete: ${d.name}  +${d.reward} 🪙`, 3500); sfx.win(); }, 800); }
+});
 net.on('hit', (m) => {
   const d = m.d || [0, 1];
   const power = 11 * Math.min(1.5, Math.max(1, m.p || 1));
@@ -489,6 +619,7 @@ net.on('roundEnd', (m) => {
   if (!G.round) return;
   G.mode = 'results';
   input.enabled = false;
+  show('special', false);
   const iq = m.qualified.includes(net.id), part = G.round.participants.includes(net.id);
   $('resultsTitle').textContent = `${INFO[m.game].name}: round over`;
   const fill = (ul, ids) => {
@@ -498,11 +629,14 @@ net.on('roundEnd', (m) => {
       const li = document.createElement('li');
       if (id === net.id) li.className = 'me';
       li.innerHTML = `<span class="dot" style="background:${dotColor(p)}"></span>`;
-      li.append(document.createTextNode(`${G.round.type === 'race' && ul.id === 'qualList' ? `#${i + 1} ` : ''}${id === net.id ? myName() + ' (you)' : p.name}`));
+      const sc = m.scores ? ` · 🪙${(new Map(m.scores)).get(id) || 0}` : '';
+      li.append(document.createTextNode(`${G.round.type === 'race' && ul.id === 'qualList' ? `#${i + 1} ` : ''}${id === net.id ? myName() + ' (you)' : p.name}${sc}`));
       ul.appendChild(li);
     });
   };
-  fill($('qualList'), m.qualified); fill($('elimList'), m.eliminated);
+  const scoreOf = new Map(m.scores || []);
+  const byScore = (ids) => m.scores ? [...ids].sort((x, y) => (scoreOf.get(y) || 0) - (scoreOf.get(x) || 0)) : ids;
+  fill($('qualList'), byScore(m.qualified)); fill($('elimList'), byScore(m.eliminated));
   setTimeout(() => { if (G.mode === 'results') { show('intro', false); show('results', true); } }, 1200);
   if (part) { if (iq) { if (G.myStatus === 'alive') { banner('QUALIFIED!', 'good', 1800); sfx.qualify(); } } else if (G.myStatus !== 'out') { banner('ELIMINATED', 'bad', 1800); sfx.out(); } }
   else banner('ROUND OVER', '', 1500);
@@ -529,6 +663,8 @@ net.on('podium', (m) => {
   $('winnerName').textContent = m.name || 'Nobody';
   show('podium', true);
   win === net.id ? sfx.win() : sfx.qualify();
+  const wp = G.level.spawn(0, 1);
+  for (let i = 0; i < 3; i++) setTimeout(() => fx.confetti({ x: wp.x, y: wp.y + 1, z: wp.z }, 80), i * 900);
   hideBanner();
 });
 net.on('close', () => { $('connStatus').textContent = 'Disconnected. Refresh to reconnect.'; toast('Disconnected from server', 5000); });
@@ -550,6 +686,8 @@ function entities() {
 }
 
 function physicsFor(id, body, move, act, dt, ents) {
+  const holder = G.bomb?.holders.has(id);
+  body.speedMult = holder ? 1.12 : 1;                // bomb carriers are a bit faster so they can catch up
   step(body, move, act, G.level.collidersFor ? G.level.collidersFor(body) : G.level.colliders, dt);
   for (const e of ents) if (e.id !== id) separate(body, e.x, e.y, e.z);
   // dive hits
@@ -568,6 +706,25 @@ function physicsFor(id, body, move, act, dt, ents) {
       }
     }
   } else G.hitMemo.delete(id);
+  // Bomb Tag: carriers pass the bomb by touching someone (server decides)
+  if (holder && G.mode === 'round') {
+    for (const e of ents) {
+      if (e.id === id || G.bomb.holders.has(e.id)) continue;
+      if (Math.hypot(e.x - body.pos.x, e.z - body.pos.z) < 1.25 && Math.abs(e.y - body.pos.y) < 1.5) {
+        const last = G.tagAt.get(id) || 0;
+        if (performance.now() - last > 300) { G.tagAt.set(id, performance.now()); net.send({ t: 'tag', from: id, to: e.id }); }
+        break;
+      }
+    }
+  }
+  // Coin Rush pickups (server confirms)
+  if (G.level.coins && G.mode === 'round') {
+    for (const [c, k] of G.level.coins) {
+      if (G.coinPending.has(c)) continue;
+      const [x, y, z] = COIN_SPOTS[k.spot];
+      if (Math.hypot(x - body.pos.x, z - body.pos.z) < 1.1 && Math.abs(y - 0.9 - body.pos.y) < 1.6) { G.coinPending.add(c); net.send({ t: 'coin', id, c }); }
+    }
+  }
   // tile drop triggers
   const g = body.ground;
   if (g && g.tile !== undefined && G.mode === 'round' && !G.sentTiles.has(g.tile)) {
@@ -583,7 +740,7 @@ function checkBounds(body) {
   const L = G.level;
   if (G.mode === 'round' && G.round && L.type === 'race' && L.isFinished(body.pos, body)) return 'finish';
   if (body.pos.y < L.killY) {
-    if (G.mode !== 'round' || L.type === 'race') {
+    if (G.mode !== 'round' || L.type !== 'survival') {
       const sp = (G.mode === 'round' && L.respawnPoint(body, body.bestZ)) || L.spawn(Math.floor(Math.random() * 10), 10);
       body.teleport(sp.x, sp.y, sp.z, sp.ry);
       return 'respawn';
@@ -593,7 +750,7 @@ function checkBounds(body) {
   return 'ok';
 }
 
-function flagsOf(body) { return (body.onGround ? 1 : 0) | (body.diving ? 2 : 0) | (body.stun > 0 ? 4 : 0) | (body.jetting || body.gliding ? 8 : 0); }
+function flagsOf(body) { return (body.onGround ? 1 : 0) | (body.diving ? 2 : 0) | (body.stun > 0 ? 4 : 0) | (body.jetting || body.gliding || body.boostT > 0 ? 8 : 0) | (body.shieldT > 0 ? 16 : 0) | (body.frozenT > 0 ? 32 : 0); }
 
 function nextSpectate() {
   if (!G.round) return;
@@ -611,10 +768,18 @@ function simulate(h, t, act, inRound) {
   // --- local player ---
   if (G.mode === 'hub' || (inRound && G.myStatus === 'alive') || G.mode === 'podium') {
     const mv = input.move();
+    const ctx = { ents, fx, send: (msg) => net.send(msg) };
+    tickPower(me.body, h);
+    if (act.power && input.enabled && G.myPower) {
+      if (usePower(G.myPower, net.id, me.body, ctx)) sfx.power();
+    }
+    if (act.emote !== null && act.emote !== undefined && G.mode !== 'menu') doEmote(act.emote);
     physicsFor(net.id, me.body, mv, act, h, ents);
     for (const e of me.body.events) {
-      if (e === 'jump' || e === 'airjump') sfx.jump(); else if (e === 'land') sfx.land(); else if (e === 'dive') sfx.dive();
-      else if (e === 'bounce') sfx.bounce(); else if (e === 'hit') sfx.hit();
+      if (e === 'jump' || e === 'airjump') sfx.jump(); else if (e === 'land') { sfx.land(); fx.dust(me.body.pos); } else if (e === 'dive') sfx.dive();
+      else if (e === 'bounce') sfx.bounce(); else if (e === 'hit') { sfx.hit(); fx.sparks(me.body.pos); }
+      else if (e === 'pound') { poundImpact(net.id, me.body, ctx); sfx.shock(); }
+      else if (e === 'blocked') fx.ring(me.body.pos, 1.4, '#fff3a0', 0.3);
     }
     me.body.events.length = 0;
     let res = checkBounds(me.body);
@@ -644,8 +809,12 @@ function simulate(h, t, act, inRound) {
       const want = Math.hypot(b.act.x, b.act.z);
       const got = Math.hypot(b.body.vel.x, b.body.vel.z);
       b.stuck = want > 0.3 && got < 1 && b.body.onGround ? b.stuck + h : 0;
+      tickPower(b.body, h);
+      const bctx = { ents, fx, send: (msg) => net.send(msg) };
+      if (b.act.power) { usePower('dash', b.id, b.body, bctx); b.act.power = false; }
       physicsFor(b.id, b.body, { x: b.act.x, z: b.act.z }, { jump: b.act.jump, dive: b.act.dive }, h, ents);
       b.act.jump = false; b.act.dive = false;
+      for (const e of b.body.events) { if (e === 'hit') fx.sparks(b.body.pos); else if (e === 'pound') poundImpact(b.id, b.body, bctx); }
       b.body.events.length = 0;
       const res = checkBounds(b.body);
       if (res === 'finish') { b.status = 'finishing'; net.send({ t: 'finish', id: b.id }); }
@@ -679,7 +848,18 @@ function frame() {
   const hs = Math.hypot(me.body.vel.x, me.body.vel.z);
   me.char.root.position.set(me.body.pos.x, me.body.pos.y, me.body.pos.z);
   me.char.root.rotation.y = me.body.ry;
-  me.char.animate(dt, { grounded: me.body.onGround, diving: me.body.diving, stunned: me.body.stun > 0, speed: me.body.onGround ? hs : 0, boost: me.body.jetting || me.body.gliding });
+  me.char.setStatus({ bomb: G.bomb.holders.has(net.id), shield: me.body.shieldT > 0, frozen: me.body.frozenT > 0 });
+  me.char.fuseLeft = G.bomb.fuseAt ? (G.bomb.fuseAt - now) / 1000 : undefined;
+  me.char.animate(dt, { grounded: me.body.onGround, diving: me.body.diving, stunned: me.body.stun > 0, speed: me.body.onGround ? hs : 0, boost: me.body.jetting || me.body.gliding || me.body.boostT > 0 });
+  if (me.body.boostT > 0 || me.body.sprintT > 0) fx.trail(me.body.pos, me.body.sprintT > 0 ? '#ffe156' : '#ffffff');
+  // power cooldown HUD
+  {
+    const P = POWERS[G.myPower || 'dash'], left = me.body.powerCd || 0, frac = left / P.cd;
+    $('powerHud').querySelector('.cd').style.transform = `scaleX(${frac})`;
+    $('powerHud').classList.toggle('ready', left <= 0);
+    $('btnPower').querySelector('.cd').style.setProperty('--cd', `${Math.round(frac * 100)}%`);
+    show('powerHud', (G.mode === 'hub' || (G.mode === 'round' && G.myStatus === 'alive')) && !editor.isOpen);
+  }
 
   // --- avatars ---
   for (const [id, a] of G.avatars) {
@@ -699,6 +879,7 @@ function frame() {
       root.rotation.y = b.ry;
       grounded = b.onGround; diving = b.diving; stunned = b.stun > 0;
       speed = grounded ? Math.hypot(b.vel.x, b.vel.z) : 0;
+      a.char.setStatus({ shield: b.shieldT > 0, frozen: b.frozenT > 0 });
     } else if (a.target) {
       const tg = a.target;
       const px = root.position.x, pz = root.position.z;
@@ -709,8 +890,11 @@ function frame() {
       const inst = Math.hypot(root.position.x - px, root.position.z - pz) / Math.max(dt, 1e-3);
       a.speed += (inst - a.speed) * Math.min(1, dt * 8);
       grounded = !!(tg.a & 1); diving = !!(tg.a & 2); stunned = !!(tg.a & 4); a.boost = !!(tg.a & 8);
+      a.char.setStatus({ shield: !!(tg.a & 16), frozen: !!(tg.a & 32) });
       speed = grounded ? a.speed : 0;
     }
+    a.char.setStatus({ bomb: G.bomb.holders.has(id) });
+    a.char.fuseLeft = G.bomb.fuseAt ? (G.bomb.fuseAt - now) / 1000 : undefined;
     a.char.animate(dt, { grounded, diving, stunned, speed, boost: !bot && a.boost });
   }
 
@@ -766,6 +950,7 @@ function frame() {
     if (msg.p || msg.b) net.send(msg);
   }
 
+  fx.update(dt);
   world.update(dt);
   world.render();
 }
@@ -787,7 +972,31 @@ function updateRoundHud(t, now) {
   tEl.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   tEl.classList.toggle('low', left < 10 && t > 0);
   const st = [...r.status.values()];
-  if (r.type === 'race') $('roundStat').textContent = `Qualified ${st.filter(s => s === 'finished').length}/${r.qualify}`;
+  // game-specific banner line
+  let special = '', danger = false;
+  if (r.game === 'bombtag' && G.bomb.fuseAt && t >= 0) {
+    const f = Math.max(0, (G.bomb.fuseAt - now) / 1000);
+    const mine = G.bomb.holders.has(net.id);
+    special = mine ? `💣 YOU HAVE THE BOMB! ${f.toFixed(1)}s — touch someone!` : `💣 ${G.bomb.holders.size} bomb${G.bomb.holders.size > 1 ? 's' : ''} · ${f.toFixed(1)}s`;
+    danger = mine;
+    const sec = Math.ceil(f);
+    if (mine && sec <= 5 && sec !== G.lastTick) { G.lastTick = sec; sfx.tick(); }
+  } else if (r.game === 'coinrush' && t >= 0) {
+    const mine = G.scores.get(net.id) || 0;
+    const sorted = [...r.participants].map(id => G.scores.get(id) || 0).sort((a, b) => b - a);
+    const rank = sorted.indexOf(mine) + 1;
+    special = `🪙 ${mine} coins · #${rank} of ${sorted.length}`;
+    danger = r.status.get(net.id) === 'alive' && rank > r.qualify;
+  } else if (r.game === 'lava' && t >= 0) {
+    const gap = me.body.pos.y - G.level.killY;
+    special = G.myStatus === 'alive' ? `🌋 Lava is ${Math.max(0, gap).toFixed(1)} m below you` : '🌋 The lava keeps rising…';
+    danger = G.myStatus === 'alive' && gap < 4;
+  }
+  $('special').textContent = special;
+  $('special').classList.toggle('danger', danger);
+  show('special', !!special);
+  if (r.type === 'score') $('roundStat').textContent = `Top ${r.qualify} qualify`;
+  else if (r.type === 'race') $('roundStat').textContent = `Qualified ${st.filter(s => s === 'finished').length}/${r.qualify}`;
   else $('roundStat').textContent = `Alive ${st.filter(s => s === 'alive').length}` + (r.final ? ' · last one wins' : ` · ${r.qualify} qualify`);
 }
 

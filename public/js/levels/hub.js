@@ -42,9 +42,9 @@ export class Hub extends Level {
     void pole;
 
     // portal-style signs (decor) describing games
-    const games = [['Spin Gauntlet', P.pink], ['Skyhop', P.blue], ['Tile Drop', P.yellow], ['Bumper Brawl', P.orange], ['Spin Cycle', P.teal]];
+    const games = [['Spin Gauntlet', P.pink], ['Skyhop', P.blue], ['Tile Drop', P.yellow], ['Bumper Brawl', P.orange], ['Spin Cycle', P.teal], ['Lava Climb', P.red], ['Bomb Tag', P.purple], ['Coin Rush', P.green]];
     games.forEach(([name, color], i) => {
-      const a = Math.PI + (i - 2) * 0.33;
+      const a = Math.PI + (i - 3.5) * 0.3;
       const g = this.arch(Math.cos(a) * 21, 0, Math.sin(a) * 21, 4.5, color, name);
       g.lookAt(0, 0, 0);
     });

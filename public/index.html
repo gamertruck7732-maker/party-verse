@@ -39,13 +39,14 @@
         <input id="codeInput" maxlength="4" placeholder="CODE" class="code">
         <button id="btnJoin" class="btn">Join</button>
       </div>
+      <div id="questBox" class="quests hidden"></div>
       <div class="row foot">
         <button id="btnBoard" class="btn ghost small">🏆 Leaderboard</button>
         <span id="connStatus" class="muted small">Connecting…</span>
       </div>
     </div>
     <div class="help">
-      <b>WASD</b> move · <b>Space</b> jump · <b>Shift / E</b> dive · <b>Drag</b> or <b>double-click</b> to look · <b>Enter</b> chat
+      <b>WASD</b> move · <b>Space</b> jump · <b>Shift / E</b> dive · <b>Q</b> power · <b>1-8</b> emotes · <b>Drag</b> or <b>double-click</b> to look · <b>Enter</b> chat
     </div>
   </div>
 
@@ -122,6 +123,9 @@
           <option value="tiledrop">⬡ Tile Drop</option>
           <option value="bumper">💥 Bumper Brawl</option>
           <option value="spin">🔄 Spin Cycle</option>
+          <option value="lava">🌋 Lava Climb</option>
+          <option value="bombtag">💣 Bomb Tag</option>
+          <option value="coinrush">🪙 Coin Rush</option>
         </select>
         <label class="check"><input type="checkbox" id="fillBots" checked> Fill empty spots with bots</label>
         <button id="btnStart" class="btn primary">Start</button>
@@ -182,12 +186,19 @@
     <div id="stickHint">Drag here to move</div>
     <div id="stick"><div id="knob"></div></div>
     <button id="btnChat" class="tbtn small" aria-label="Chat">💬</button>
+    <button id="btnEmote" class="tbtn small" aria-label="Emotes">😀</button>
+    <button id="btnPower" class="tbtn power" aria-label="Power"><span class="ico">💨</span><span class="cd"></span></button>
     <button id="btnDive" class="tbtn" aria-label="Dive">DIVE</button>
     <button id="btnJump" class="tbtn big" aria-label="Jump">JUMP</button>
   </div>
 
   <div id="wallet" class="wallet hidden"></div>
   <div id="abilities" class="abilities hidden"></div>
+  <!-- power + emotes (desktop shows the power chip; touch uses the button) -->
+  <div id="powerHud" class="power-hud hidden"><span class="key">Q</span><span class="ico">💨</span><span class="nm">Dash</span><span class="cd"></span></div>
+  <div id="emoteTray" class="emote-tray hidden"></div>
+  <div id="feed" class="feed"></div>
+  <div id="special" class="special hidden"></div>
   <button id="btnMute" class="mute" title="Sound">🔊</button>
   <button id="btnFull" class="mute full hidden" title="Fullscreen">⛶</button>
   <div id="rotate" class="rotate hidden">📱↻ Turn your phone sideways for the best view</div>

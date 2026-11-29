@@ -7,14 +7,22 @@ A multiplayer 3D party-game platform for the browser: walk around a hub with fri
 - **Real-time multiplayer** over WebSockets: quick-play matchmaking, private rooms with 4-letter codes and shareable invite links (`/?room=CODE`), host migration, late-joiner spectating, chat.
 - **Hub world** to roam while waiting: bounce pads, floating sky ring, spinning disc, obby staircase and a sweeper bar.
 - **Party Show**: race → mixed rounds → final. Qualifying slots shrink each round until one player is left (up to 5 rounds).
-- **5 mini-games**:
+- **8 mini-games**:
   | Game | Type | What happens |
   |---|---|---|
   | 🌀 Spin Gauntlet | Race | Sweeper bars, sliding platforms, spinning discs with pins, bounce pads, side pushers |
-  | ☁️ Skyhop | Race | Procedurally generated sky path (new layout every round): bobbing, sliding and spinning platforms, jump pads, checkpoints |
+  | ☁️ Skyhop | Race | Procedurally generated sky path (new layout every round) with checkpoints |
   | ⬡ Tile Drop | Survival | Hex tiles fall shortly after you touch them, 4 floors deep |
-  | 💥 Bumper Brawl | Survival | Shrinking arena with sweeping arms and roaming pillars; dive into rivals to knock them off |
+  | 💥 Bumper Brawl | Survival | Shrinking arena with sweeping arms; dive into rivals to knock them off |
   | 🔄 Spin Cycle | Survival | Jump-rope bars that speed up, and a second bar joins in |
+  | 🌋 Lava Climb | Survival | Climb three spiral paths up a tower while the lava rises faster and faster |
+  | 💣 Bomb Tag | Survival | Carriers pass bombs by touch; when the fuse runs out, carriers explode |
+  | 🪙 Coin Rush | Score | Grab coins and gems for 70 s, steal coins with dives; lowest scores are out |
+- **Active powers (Q / ⚡)**: everyone can Dash; premium items unlock Sky Leap, Rocket Boost, Hero Dash, Mega Hop, Blink, Float, Sprint, Guardian Shield, Ground Pound, Spin Strike, Shockwave, Lasso and Royal Freeze. Powers that hit other players are validated by the server.
+- **Passive abilities** on items (double jump, glide, jetpack, knockback resistance, coin/XP boosters…).
+- **Emotes** (keys 1–8 or 😀): wave, dance, cheer, laugh and more, with speech bubbles everyone sees.
+- **Daily quests** (3 per day) and **level-up coin rewards** for signed-in players.
+- **Effects**: dust, hit sparks, shockwave rings, explosions, confetti, lava embers, plus an elimination feed.
 - **Bots** with per-game AI (timed jumps over bars, platform prediction, tile path-finding, brawling), simulated by the room host.
 - **Blocky avatars, fully customisable**: 5 body types, 12 faces, 10 hairstyles, 14 hats, 9 shirts, 4 pants styles, back items, glasses and neck items, and 8 colour slots that take any colour. Jointed arms and legs animate for walking, jumping and diving. The winner wears a crown on the podium.
 - **Accounts (Appwrite)**: signing in saves your avatar, coins, XP and stats, and unlocks the shop. See *Accounts* below.
@@ -40,6 +48,8 @@ Set a different port with `PORT=8080 npm start`.
 | Move | WASD / arrow keys | Left joystick |
 | Jump | Space | JUMP |
 | Dive | Shift or E | DIVE |
+| Power | Q | ⚡ button |
+| Emote | 1–8 | 😀 button |
 | Camera | Drag, or double-click for mouse-look; wheel to zoom | Drag right side |
 | Chat | Enter | n/a |
 | Switch spectate target | F or click | Tap |

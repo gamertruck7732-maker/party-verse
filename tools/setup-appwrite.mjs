@@ -21,6 +21,7 @@ const base = { databaseId: DB, tableId: TABLE };
 await ok409('column username', () => t.createVarcharColumn({ ...base, key: 'username', size: 32, required: true }));
 await ok409('column avatar', () => t.createVarcharColumn({ ...base, key: 'avatar', size: 2000, required: false, xdefault: '{}' }));
 await ok409('column owned', () => t.createVarcharColumn({ ...base, key: 'owned', size: 6000, required: false, xdefault: '[]' }));
+await ok409('column quests', () => t.createVarcharColumn({ ...base, key: 'quests', size: 800, required: false, xdefault: 'null' }));
 await ok409('column lastDaily', () => t.createVarcharColumn({ ...base, key: 'lastDaily', size: 10, required: false, xdefault: '' }));
 for (const key of ['coins', 'xp', 'wins', 'shows', 'rounds', 'qualified']) {
   await ok409(`column ${key}`, () => t.createIntegerColumn({ ...base, key, required: false, min: 0, xdefault: 0 }));

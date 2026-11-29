@@ -19,12 +19,30 @@ for (let i = 0; i < N; i++) {
   bots.push({ id: 'b' + i, body: b, skill: 0.6 + (i / N) * 0.4, mem: {}, stuck: 0, status: 'alive', think: 0, act: { x: 0, z: 0, jump: false, dive: false }, t: null, falls: 0 });
 }
 const tiles = new Set();
+// mini server for the new games
+const { COIN_SPOTS } = await import(ROOT + '/public/js/levels/coinspots.js');
+const scores = new Map(bots.map(b => [b.id, 0]));
+let coinId = 0, tags = 0, booms = 0;
+const spawnCoin = () => { const used = new Set([...(L.coins?.values() || [])].map(c => c.spot)); let s; do { s = Math.floor(Math.random() * COIN_SPOTS.length); } while (used.has(s)); L.addCoin(++coinId, s, Math.random() < 0.12 ? 5 : 1); };
+if (game === 'coinrush') for (let i = 0; i < 14; i++) spawnCoin();
+let fuseAt = 0;
+const pickHolders = () => { const alive = bots.filter(b => b.status === 'alive'); L.bomb.holders = new Set(alive.sort(() => Math.random() - 0.5).slice(0, Math.max(1, Math.floor(alive.length / 4))).map(b => b.id)); };
+if (game === 'bombtag') { pickHolders(); fuseAt = 18; }
+const lastPass = new Map();
+const timers = new Map(); let tid = 0, simT = 0;
+const setTimeout0 = (fn, secs) => timers.set(++tid, { at: simT + secs, fn });
 const h = 1 / 60;
 const log = [];
 for (let f = 0; f < DUR * 60; f++) {
-  const t = f * h; simMs = t * 1000;
+  const t = f * h; simMs = t * 1000; simT = t;
   L.update(t, h);
   const ents = bots.filter(b => b.status === 'alive').map(b => ({ id: b.id, x: b.body.pos.x, y: b.body.pos.y, z: b.body.pos.z, body: b.body }));
+  for (const [i, tm] of [...timers.entries()]) if (t >= tm.at) { timers.delete(i); tm.fn(); }
+  if (game === 'bombtag' && fuseAt && t >= fuseAt) {
+    for (const id of L.bomb.holders) { const b = bots.find(x => x.id === id); if (b && b.status === 'alive') { b.status = 'out'; b.t = t; booms++; log.push(`${t.toFixed(1)}s ${b.id} BOOM`); } }
+    const left = bots.filter(b => b.status === 'alive').length;
+    if (left > 1) { pickHolders(); fuseAt = t + 15; } else fuseAt = 0;
+  }
   for (const b of bots) {
     if (b.status !== 'alive') continue;
     b.think -= h;
@@ -36,6 +54,8 @@ for (let f = 0; f < DUR * 60; f++) {
     for (const e of ents) if (e.id !== b.id) separate(b.body, e.x, e.y, e.z);
     if (b.body.diving) { for (const e of ents) { if (e.id === b.id) continue; const dx = e.x - b.body.pos.x, dz = e.z - b.body.pos.z; if (Math.hypot(dx, dz) < 1.15 && Math.abs(e.y - b.body.pos.y) < 1.3 && !(b.hit ||= new Set()).has(e.id)) { b.hit.add(e.id); e.body.knock(dx, dz, 11, 6); } } } else b.hit = null;
     const g = b.body.ground;
+    if (game === 'coinrush') for (const [c, k] of L.coins) { const [x, y, z] = COIN_SPOTS[k.spot]; if (Math.hypot(x - b.body.pos.x, z - b.body.pos.z) < 1.1 && Math.abs(y - 0.9 - b.body.pos.y) < 1.6) { L.removeCoin(c); scores.set(b.id, scores.get(b.id) + k.value); setTimeout0(spawnCoin, 1.2); } }
+    if (game === 'bombtag' && L.bomb.holders.has(b.id)) for (const e of ents) { if (e.id === b.id || L.bomb.holders.has(e.id) || (lastPass.get(b.id) || -9) > t - 0.6) continue; if (Math.hypot(e.x - b.body.pos.x, e.z - b.body.pos.z) < 1.2 && Math.abs(e.y - b.body.pos.y) < 1.5) { L.bomb.holders.delete(b.id); L.bomb.holders.add(e.id); lastPass.set(e.id, t); tags++; break; } }
     if (process.env.HIST && f % 6 === 0) { (b.hist ||= []).push(`${t.toFixed(1)} p(${b.body.pos.x.toFixed(1)},${b.body.pos.y.toFixed(1)},${b.body.pos.z.toFixed(1)}) v(${b.body.vel.x.toFixed(1)},${b.body.vel.z.toFixed(1)}) g=${g ? g.kind + '@' + g.z.toFixed(0) + 'x' + g.x.toFixed(1) : '-'} stun=${b.body.stun.toFixed(2)} act(${b.act.x.toFixed(1)},${b.act.z.toFixed(1)})`); if (b.hist.length > +(process.env.HN||14)) b.hist.shift(); }
     if (g && g.tile !== undefined && !tiles.has(g.tile)) { tiles.add(g.tile); L.setFall(g.tile, simMs + 900); }
     if (g && g.node !== undefined) b.body.bestNode = Math.max(b.body.bestNode, g.node);
@@ -53,4 +73,7 @@ for (let f = 0; f < DUR * 60; f++) {
 console.log(log.join('\n'));
 const alive = bots.filter(b => b.status === 'alive');
 console.log(`== ${game}: after ${DUR}s alive=${alive.length} finished=${bots.filter(b => b.status === 'finished').length} out=${bots.filter(b => b.status === 'out').length}`);
+if (game === 'coinrush') console.log('scores:', [...scores.values()].sort((a, b) => b - a).join(' '));
+if (game === 'bombtag') console.log('passes:', tags, 'booms:', booms);
+if (game === 'lava') console.log('heights of survivors:', bots.filter(b => b.status === 'alive').map(b => b.body.pos.y.toFixed(0)).join(' '), '| lava at', L.killY.toFixed(1));
 if (L.type === 'race') console.log('progress of unfinished:', alive.map(b => game === 'skyhop' ? 'node' + b.body.bestNode + '/' + L.finishNode : 'z' + b.body.bestZ.toFixed(0) + ' falls' + b.falls).join(' '));

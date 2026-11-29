@@ -1,7 +1,7 @@
 // Appwrite-backed player accounts: JWT verification, profiles, rewards, shop, leaderboard.
 // All writes happen here on the game server with an API key; browsers can only read their own profile.
 import { Client, Account, TablesDB, Query, Permission, Role } from 'node-appwrite';
-import { REWARDS, levelFromXp, sanitizeAvatar, findItem, itemKey, DEFAULT_AVATAR } from '../public/js/catalog.js';
+import { REWARDS, levelFromXp, sanitizeAvatar, findItem, itemKey, DEFAULT_AVATAR, QUESTS, levelUpReward } from '../public/js/catalog.js';
 
 const cfg = {
   endpoint: process.env.APPWRITE_ENDPOINT,
@@ -36,18 +36,45 @@ function fromRow(raw) {
   return {
     id: r.$id, username: r.username, coins: r.coins ?? 0, xp: r.xp ?? 0, wins: r.wins ?? 0, shows: r.shows ?? 0,
     rounds: r.rounds ?? 0, qualified: r.qualified ?? 0, lastDaily: r.lastDaily || '',
-    owned: parse(r.owned, []), avatar: parse(r.avatar, DEFAULT_AVATAR),
+    owned: parse(r.owned, []), avatar: parse(r.avatar, DEFAULT_AVATAR), quests: parse(r.quests, null),
   };
 }
 function toRow(p) {
   return {
     username: p.username, coins: p.coins, xp: p.xp, wins: p.wins, shows: p.shows, rounds: p.rounds, qualified: p.qualified,
     lastDaily: p.lastDaily, owned: JSON.stringify(p.owned), avatar: JSON.stringify(p.avatar),
+    quests: JSON.stringify(p.quests || null),
   };
 }
 export const levelOf = (p) => levelFromXp(p.xp);
 export const access = (p) => p ? { signedIn: true, owned: p.owned, level: levelOf(p) } : { signedIn: false };
-export const publicProfile = (p) => p && ({ ...p, level: levelOf(p) });
+export const publicProfile = (p) => p && ({ ...p, level: levelOf(p), quests: dailyQuests(p) });
+
+// ---------- daily quests: 3 per player per day, picked deterministically ----------
+const QUEST_KEYS = Object.keys(QUESTS);
+function hash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function dailyQuests(p) {
+  const d = today();
+  if (p.quests && p.quests.date === d) return p.quests;
+  const keys = [...QUEST_KEYS], list = [];
+  let h = hash(p.id + d);
+  while (list.length < 3) { list.push({ id: keys.splice(h % keys.length, 1)[0], n: 0, done: false }); h = Math.floor(h / 7) + 9973; }
+  p.quests = { date: d, list };
+  return p.quests;
+}
+// Advance a quest; completed quests pay out immediately. Returns [{name, reward}] for newly finished ones.
+export function questProgress(p, key, amount = 1) {
+  const q = dailyQuests(p), done = [];
+  let changed = false;
+  for (const it of q.list) {
+    if (it.id !== key || it.done) continue;
+    const Q = QUESTS[key];
+    it.n = Math.min(Q.goal, it.n + amount); changed = true;
+    if (it.n >= Q.goal) { it.done = true; p.coins += Q.reward; done.push({ name: Q.name, reward: Q.reward }); }
+  }
+  if (changed) save(p);
+  return done;
+}
 
 // Load or create the profile row for a user. Returns { profile, rewards[] }.
 export async function loadProfile(user) {
@@ -104,9 +131,12 @@ export function award(profile, keys, stats = null) {
     if (stats.coinMult > 1 && coins) { coins = Math.round(coins * stats.coinMult); labels.push(`${Math.round((stats.coinMult - 1) * 100)}% coin boost`); }
     if (stats.xpMult > 1 && xp) { xp = Math.round(xp * stats.xpMult); labels.push(`${Math.round((stats.xpMult - 1) * 100)}% XP boost`); }
   }
-  profile.coins += coins; profile.xp += xp;
-  save(profile);
+  profile.xp += xp;
   const after = levelOf(profile);
+  for (let l = before + 1; l <= after; l++) { coins += levelUpReward(l); }      // level-up bonus coins
+  if (after > before) labels.push(`Level ${after}! +${Array.from({ length: after - before }, (_, i) => levelUpReward(before + 1 + i)).reduce((a, b) => a + b, 0)} bonus`);
+  profile.coins += coins;
+  save(profile);
   return { coins, xp, labels, levelUp: after > before ? after : 0 };
 }
 

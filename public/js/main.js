@@ -8,7 +8,7 @@ import { Character } from './character.js';
 import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted } from './audio.js';
 import { angleLerp } from './util.js';
-import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem } from './catalog.js';
+import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf } from './catalog.js';
 import { Auth } from './auth.js';
 import { AvatarEditor } from './editor.js';
 
@@ -142,6 +142,18 @@ function buildMenu() {
 }
 const sendHello = () => net.send({ t: 'hello', name: profile.name, avatar: currentAvatar() });
 const currentAvatar = () => account ? account.avatar : profile.avatar;
+// Apply the equipped items' abilities to the local player and show them in the HUD.
+function refreshAbilities() {
+  const st = abilitiesOf(currentAvatar());
+  me.body.stats = st.list.length ? st : null;
+  const el = $('abilities');
+  el.innerHTML = '';
+  for (const a of st.list) {
+    const c = document.createElement('span'); c.className = 'chip'; c.title = a.desc;
+    c.textContent = `${a.icon} ${a.name}`; el.appendChild(c);
+  }
+  show('abilities', st.list.length > 0 && G.mode !== 'menu');
+}
 async function sendAuth() {
   if (!auth.user) return;
   try { net.send({ t: 'auth', jwt: await auth.jwt() }); }
@@ -153,6 +165,7 @@ async function signOut() {
   net.send({ t: 'logout', avatar: profile.avatar });
   me.char.setLook({ avatar: profile.avatar });
   renderAccount();
+  refreshAbilities();
   toast('Signed out');
 }
 
@@ -165,7 +178,7 @@ const editor = new AvatarEditor({
   onSave: (av) => {
     sfx.qualify();
     if (account) net.send({ t: 'saveAvatar', avatar: av });
-    else { profile.avatar = sanitizeAvatar(av); saveProfile(); sendHello(); toast('Avatar saved on this device. Sign in to keep it everywhere.'); }
+    else { profile.avatar = sanitizeAvatar(av); saveProfile(); sendHello(); refreshAbilities(); toast('Avatar saved on this device. Sign in to keep it everywhere.'); }
   },
   onBuy: (slot, id) => net.send({ t: 'buy', slot, id }),
   onSignIn: () => G.openAuth('signup'),
@@ -297,6 +310,7 @@ function enterHub() {
   hideBanner();
   renderLobby();
   renderAccount();
+  refreshAbilities();
 }
 function enterMenu() {
   G.mode = 'menu';
@@ -324,7 +338,7 @@ function startRound(m) {
   clearBots();
   m.participants.forEach((id, i) => {
     const sp = G.level.spawn(i, n);
-    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; }
+    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; me.body.chanceUsed = false; G.mySpawn = sp; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; }
     else snapAvatar(id, sp);
   });
   if (isHost()) adoptBots(true);
@@ -343,6 +357,7 @@ function startRound(m) {
   $('roundLabel').textContent = `${info.icon} ${info.name}`;
   show('menu', false); show('lobby', false); show('results', false); show('podium', false);
   show('intro', true); show('hud', true); show('chat', true);
+  refreshAbilities();
   hideBanner();
   if (!isPart) toast('Show in progress — spectating until the next one');
 }
@@ -395,6 +410,7 @@ net.on('profile', (m) => {
   if (account) account.avatar = m.avatar || account.avatar;
   if (account && !wasSignedIn) toast(`Welcome, ${account.username}!`);
   renderAccount();
+  refreshAbilities();
   editor.refresh();
 });
 net.on('reward', (m) => {
@@ -436,8 +452,9 @@ net.on('out', (m) => {
 net.on('tile', (m) => { G.level?.setFall?.(m.i, m.at); sfx.crack(); });
 net.on('hit', (m) => {
   const d = m.d || [0, 1];
-  if (m.id === net.id) { me.body.knock(d[0], d[1], 11, 6); }
-  else { const b = G.bots.get(m.id); if (b) b.body.knock(d[0], d[1], 11, 6); }
+  const power = 11 * Math.min(1.5, Math.max(1, m.p || 1));
+  if (m.id === net.id) { me.body.knock(d[0], d[1], power, 6); }
+  else { const b = G.bots.get(m.id); if (b) b.body.knock(d[0], d[1], power, 6); }
 });
 net.on('roundEnd', (m) => {
   if (!G.round) return;
@@ -515,8 +532,9 @@ function physicsFor(id, body, move, act, dt, ents) {
       const dx = e.x - body.pos.x, dz = e.z - body.pos.z;
       if (Math.hypot(dx, dz) < 1.15 && Math.abs(e.y - body.pos.y) < 1.3) {
         memo.add(e.id);
-        if (e.body) e.body.knock(dx, dz, 11, 6);
-        else net.send({ t: 'hit', id: e.id, from: id, d: [dx, dz] });
+        const power = 11 * (body.stats ? body.stats.hitPower : 1);
+        if (e.body) e.body.knock(dx, dz, power, 6);
+        else net.send({ t: 'hit', id: e.id, from: id, d: [dx, dz] });   // server applies the attacker's real hit power
         if (id === net.id || e.id === net.id) sfx.hit();
       }
     }
@@ -546,7 +564,7 @@ function checkBounds(body) {
   return 'ok';
 }
 
-function flagsOf(body) { return (body.onGround ? 1 : 0) | (body.diving ? 2 : 0) | (body.stun > 0 ? 4 : 0); }
+function flagsOf(body) { return (body.onGround ? 1 : 0) | (body.diving ? 2 : 0) | (body.stun > 0 ? 4 : 0) | (body.jetting || body.gliding ? 8 : 0); }
 
 function nextSpectate() {
   if (!G.round) return;
@@ -566,11 +584,16 @@ function simulate(h, t, act, inRound) {
     const mv = input.move();
     physicsFor(net.id, me.body, mv, act, h, ents);
     for (const e of me.body.events) {
-      if (e === 'jump') sfx.jump(); else if (e === 'land') sfx.land(); else if (e === 'dive') sfx.dive();
+      if (e === 'jump' || e === 'airjump') sfx.jump(); else if (e === 'land') sfx.land(); else if (e === 'dive') sfx.dive();
       else if (e === 'bounce') sfx.bounce(); else if (e === 'hit') sfx.hit();
     }
     me.body.events.length = 0;
-    const res = checkBounds(me.body);
+    let res = checkBounds(me.body);
+    if (res === 'out' && me.body.stats?.secondChance && !me.body.chanceUsed && G.mySpawn) {
+      me.body.chanceUsed = true;                       // Halo: saved once per round
+      const sp = G.mySpawn; me.body.teleport(sp.x, sp.y + 1, sp.z, sp.ry);
+      banner('😇 SECOND CHANCE!', 'good', 1600); sfx.bounce(); res = 'ok';
+    }
     if (res === 'respawn' && G.mode !== 'menu') sfx.respawn();
     if (inRound && G.myStatus === 'alive') {
       if (res === 'finish') { G.myStatus = 'finishing'; net.send({ t: 'finish', id: net.id }); }
@@ -621,13 +644,13 @@ function frame() {
   for (let i = 0; i < steps; i++) {
     const ts = t - (steps - 1 - i) * h;
     L.update(ts, h);
-    simulate(h, ts, i === 0 ? act : { jump: false, dive: false }, inRound);
+    simulate(h, ts, i === 0 ? act : { jump: false, dive: false, jumpHeld: act.jumpHeld }, inRound);
   }
 
   const hs = Math.hypot(me.body.vel.x, me.body.vel.z);
   me.char.root.position.set(me.body.pos.x, me.body.pos.y, me.body.pos.z);
   me.char.root.rotation.y = me.body.ry;
-  me.char.animate(dt, { grounded: me.body.onGround, diving: me.body.diving, stunned: me.body.stun > 0, speed: me.body.onGround ? hs : 0 });
+  me.char.animate(dt, { grounded: me.body.onGround, diving: me.body.diving, stunned: me.body.stun > 0, speed: me.body.onGround ? hs : 0, boost: me.body.jetting || me.body.gliding });
 
   // --- avatars ---
   for (const [id, a] of G.avatars) {
@@ -656,10 +679,10 @@ function frame() {
       root.rotation.y = angleLerp(root.rotation.y, tg.ry, k);
       const inst = Math.hypot(root.position.x - px, root.position.z - pz) / Math.max(dt, 1e-3);
       a.speed += (inst - a.speed) * Math.min(1, dt * 8);
-      grounded = !!(tg.a & 1); diving = !!(tg.a & 2); stunned = !!(tg.a & 4);
+      grounded = !!(tg.a & 1); diving = !!(tg.a & 2); stunned = !!(tg.a & 4); a.boost = !!(tg.a & 8);
       speed = grounded ? a.speed : 0;
     }
-    a.char.animate(dt, { grounded, diving, stunned, speed });
+    a.char.animate(dt, { grounded, diving, stunned, speed, boost: !bot && a.boost });
   }
 
   // --- camera ---

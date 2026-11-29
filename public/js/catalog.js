@@ -116,3 +116,62 @@ export const REWARDS = {
   daily: { coins: 50, xp: 0, label: 'Daily login bonus' },
   starting: { coins: 150, xp: 0, label: 'Welcome bonus' },
 };
+
+// ---------- item abilities ----------
+// Premium items grant gameplay perks. Effects stack across slots (with caps) via abilitiesOf().
+export const ABILITIES = {
+  'hat:bunny':      { icon: '🐰', name: 'Bunny Hop', desc: 'Jump 15% higher', jump: 1.15 },
+  'hat:propeller':  { icon: '🚁', name: 'Hover', desc: 'Hold Jump while falling to float down', glide: 4 },
+  'hat:cowboy':     { icon: '🤠', name: 'Lasso Dive', desc: 'Dive 30% farther', diveBoost: 1.3 },
+  'hat:viking':     { icon: '⚔️', name: 'Sturdy', desc: 'Take 40% less knockback', knockResist: 0.4 },
+  'hat:wizard':     { icon: '🧙', name: 'Blink Dive', desc: 'Dive farther and never stumble after a dive', diveBoost: 1.15, blink: true },
+  'hat:halo':       { icon: '😇', name: 'Second Chance', desc: 'Saved once per round from falling out', secondChance: true },
+  'hat:crown':      { icon: '👑', name: 'Royalty', desc: '+10% speed and jump', speed: 1.1, jump: 1.1 },
+  'hat:headphones': { icon: '🎧', name: 'In the Zone', desc: 'Recover from hits twice as fast', stunMult: 0.5 },
+  'hat:chef':       { icon: '👨‍🍳', name: 'Head Chef', desc: '+25% XP from rounds', xpMult: 1.25 },
+  'hat:tophat':     { icon: '🎩', name: 'Fancy', desc: '+15% coins from rounds', coinMult: 1.15 },
+  'back:wings':     { icon: '🪽', name: 'Wings', desc: 'Double jump, and hold Jump to glide', airJumps: 1, glide: 3 },
+  'back:jetpack':   { icon: '🚀', name: 'Jetpack', desc: 'Hold Jump in the air for a short boost (refuels on landing)', jetpack: 0.7 },
+  'back:cape':      { icon: '🦸', name: 'Hero Glide', desc: 'Hold Jump while falling to glide', glide: 5 },
+  'back:sword':     { icon: '🗡️', name: 'Power Strike', desc: 'Your dives knock others 40% harder', hitPower: 1.4 },
+  'back:guitar':    { icon: '🎸', name: 'Power Chord', desc: 'Your dives knock others 20% harder', hitPower: 1.2 },
+  'back:backpack':  { icon: '🎒', name: 'Treasure Pack', desc: '+25% coins from rounds', coinMult: 1.25 },
+  'shirt:lightning':{ icon: '⚡', name: 'Lightning', desc: 'Run 8% faster', speed: 1.08 },
+  'shirt:jersey':   { icon: '🏀', name: 'Athlete', desc: '+3% speed, +5% jump', speed: 1.03, jump: 1.05 },
+  'shirt:suit':     { icon: '👔', name: 'Business', desc: '+10% coins from rounds', coinMult: 1.1 },
+  'pants:stripe':   { icon: '🏃', name: 'Track Star', desc: 'Run 5% faster', speed: 1.05 },
+  'glasses:shades': { icon: '🕶️', name: 'Cool Head', desc: 'Recover from hits 30% faster', stunMult: 0.7 },
+  'glasses:visor':  { icon: '🥽', name: 'Targeting', desc: 'Dive 15% farther', diveBoost: 1.15 },
+  'glasses:monocle':{ icon: '🧐', name: 'Scholar', desc: '+10% XP from rounds', xpMult: 1.1 },
+  'neck:medal':     { icon: '🏅', name: 'Champion', desc: '+10% XP from rounds', xpMult: 1.1 },
+  'neck:chain':     { icon: '⛓️', name: 'Bling', desc: '+20% coins from rounds', coinMult: 1.2 },
+  'neck:scarf':     { icon: '🧣', name: 'Bundled Up', desc: 'Take 15% less knockback', knockResist: 0.15 },
+  'face:robot':     { icon: '🤖', name: 'Armour Plating', desc: 'Take 20% less knockback', knockResist: 0.2 },
+  'face:starry':    { icon: '🤩', name: 'Starstruck', desc: 'Jump 5% higher', jump: 1.05 },
+};
+export const abilityFor = (slot, id) => ABILITIES[itemKey(slot, id)] || null;
+
+export const BASE_STATS = { speed: 1, jump: 1, airJumps: 0, glide: 0, jetpack: 0, knockResist: 0, diveBoost: 1, hitPower: 1, stunMult: 1, blink: false, secondChance: false, coinMult: 1, xpMult: 1 };
+
+// Combined stats for an avatar (caps keep stacked builds fair).
+export function abilitiesOf(avatar) {
+  const s = { ...BASE_STATS, list: [] };
+  if (!avatar) return s;
+  for (const slot of Object.keys(SLOTS)) {
+    const a = abilityFor(slot, avatar[slot]);
+    if (!a) continue;
+    s.list.push(a);
+    for (const k of ['speed', 'jump', 'diveBoost', 'hitPower', 'stunMult', 'coinMult', 'xpMult']) if (a[k]) s[k] *= a[k];
+    if (a.knockResist) s.knockResist += a.knockResist;
+    if (a.airJumps) s.airJumps += a.airJumps;
+    if (a.glide) s.glide = s.glide ? Math.min(s.glide, a.glide) : a.glide;
+    if (a.jetpack) s.jetpack = Math.max(s.jetpack, a.jetpack);
+    if (a.blink) s.blink = true;
+    if (a.secondChance) s.secondChance = true;
+  }
+  s.speed = Math.min(s.speed, 1.2); s.jump = Math.min(s.jump, 1.25); s.diveBoost = Math.min(s.diveBoost, 1.45);
+  s.hitPower = Math.min(s.hitPower, 1.5); s.stunMult = Math.max(s.stunMult, 0.35); s.knockResist = Math.min(s.knockResist, 0.6);
+  s.airJumps = Math.min(s.airJumps, 1); s.coinMult = Math.min(s.coinMult, 2); s.xpMult = Math.min(s.xpMult, 1.5);
+  return s;
+}
+

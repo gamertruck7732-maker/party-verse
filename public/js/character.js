@@ -490,7 +490,7 @@ export class Character {
     const av = this.avatar;
     this.hatG.add(buildHat(on ? 'crown' : av.hat, this.dims.head, av.hatColor, av.accentColor));
   }
-  animate(dt, { grounded, diving, stunned, speed }) {
+  animate(dt, { grounded, diving, stunned, speed, boost = false }) {
     this.t += dt;
     if (grounded && !this.lastGround) this.squash = 1;
     this.lastGround = grounded;
@@ -518,8 +518,8 @@ export class Character {
     // accessory animation
     const spin = this.rig.getObjectByName('spin'); if (spin) spin.rotation.y += dt * (8 + run * 20);
     const cape = this.rig.getObjectByName('cape'); if (cape) cape.rotation.x = L(cape.rotation.x, 0.08 + run * 0.6 + (grounded ? 0 : 0.5), k * 0.5);
-    for (const s of [-1, 1]) { const w = this.rig.getObjectByName('wing' + s); if (w) w.rotation.y = s * (0.5 + Math.sin(this.t * (grounded ? 3 : 14)) * (grounded ? 0.12 : 0.45)); }
-    this.rig.traverse(o => { if (o.name === 'flame') { o.visible = !grounded; o.scale.y = 0.7 + Math.random() * 0.6; } });
+    for (const s of [-1, 1]) { const w = this.rig.getObjectByName('wing' + s); if (w) w.rotation.y = s * (boost ? 1.1 + Math.sin(this.t * 4) * 0.08 : 0.5 + Math.sin(this.t * (grounded ? 3 : 14)) * (grounded ? 0.12 : 0.45)); }
+    this.rig.traverse(o => { if (o.name === 'flame') { o.visible = boost; o.scale.y = 0.8 + Math.random() * 0.9; } });
     const halo = this.rig.getObjectByName('bob'); if (halo) halo.position.y += Math.sin(this.t * 3) * 0.0008;
   }
   disposeParts() {

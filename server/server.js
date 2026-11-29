@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GAMES, planRound } from './games.js';
 import * as acct from './accounts.js';
-import { sanitizeAvatar, randomAvatar } from '../public/js/catalog.js';
+import { sanitizeAvatar, randomAvatar, abilitiesOf } from '../public/js/catalog.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -289,7 +289,7 @@ class Room {
   }
 
   reward(p, keys) {
-    const r = acct.award(p.user, keys);
+    const r = acct.award(p.user, keys, abilitiesOf(p.avatar));
     this.send(p, { t: 'reward', ...r, profile: acct.publicProfile(p.user) });
     if (r.levelUp) this.sync();
   }
@@ -438,7 +438,9 @@ wss.on('connection', (ws) => {
         const target = room.players.get(m.id);
         if (!target) return;
         const dest = target.bot ? room.players.get(target.owner) : target;
-        if (dest) room.send(dest, { t: 'hit', id: m.id, from: m.from, d: m.d });
+        const attacker = room.players.get(m.from);
+        const power = attacker && !attacker.bot ? abilitiesOf(attacker.avatar).hitPower : 1;   // from real items, not the client
+        if (dest) room.send(dest, { t: 'hit', id: m.id, from: m.from, d: m.d, p: power });
         break;
       }
       case 'chat':

@@ -95,11 +95,15 @@ export function save(profile) {
 }
 
 // Apply reward keys (from REWARDS) to a profile; returns a summary for the client.
-export function award(profile, keys) {
+export function award(profile, keys, stats = null) {
   const before = levelOf(profile);
   let coins = 0, xp = 0;
   const labels = [];
   for (const k of keys) { const r = REWARDS[k]; if (!r) continue; coins += r.coins; xp += r.xp; labels.push(r.label); }
+  if (stats) {   // item boosters (Treasure Pack, Bling, Head Chef…)
+    if (stats.coinMult > 1 && coins) { coins = Math.round(coins * stats.coinMult); labels.push(`${Math.round((stats.coinMult - 1) * 100)}% coin boost`); }
+    if (stats.xpMult > 1 && xp) { xp = Math.round(xp * stats.xpMult); labels.push(`${Math.round((stats.xpMult - 1) * 100)}% XP boost`); }
+  }
   profile.coins += coins; profile.xp += xp;
   save(profile);
   const after = levelOf(profile);

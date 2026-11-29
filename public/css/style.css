@@ -58,6 +58,13 @@ input.code { width: 110px; text-transform: uppercase; text-align: center; font-w
 .account .guest small { display: block; opacity: .7; font-weight: 600; margin-top: 2px; }
 .wallet { position: fixed; top: 14px; right: 62px; background: var(--card); border-radius: 999px; padding: 8px 14px; font-weight: 800; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
 
+/* ---------- abilities ---------- */
+.abilities { position: fixed; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; pointer-events: auto; max-width: 46vw; }
+.abilities .chip { background: rgba(42, 35, 80, .78); color: #fff; padding: 5px 11px; border-radius: 999px; font-weight: 700; font-size: 13px; cursor: help; }
+.item .abil { display: block; margin-top: 4px; font-size: 10.5px; font-weight: 800; color: #6a4cff; background: #f1edff; border-radius: 8px; padding: 2px 4px; line-height: 1.2; }
+.ed-abils { font-size: 12.5px; font-weight: 700; padding: 6px 2px 0; color: #4a3ab0; }
+.ed-abils div { padding: 1px 0; }
+
 /* ---------- modals ---------- */
 .modal { position: fixed; inset: 0; background: rgba(30, 15, 70, .45); display: flex; align-items: center; justify-content: center; z-index: 20; }
 .modal-card { position: relative; width: min(420px, 94vw); max-height: 92vh; overflow: auto; background: #fff; border-radius: 24px; padding: 22px; box-shadow: 0 30px 80px rgba(30, 15, 70, .4); animation: pop .3s ease-out; }
@@ -173,5 +180,6 @@ input.code { width: 110px; text-transform: uppercase; text-align: center; font-w
   .lobby-card { width: 230px; font-size: 13px; }
   .room-code { font-size: 22px; }
   #chat { display: none; }
+  .abilities { bottom: 180px; }
   .editor { top: 40vh; width: 100vw; border-radius: 20px 20px 0 0; }
 }

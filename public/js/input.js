@@ -69,7 +69,10 @@ export class Input {
     };
     addEventListener('touchend', end); addEventListener('touchcancel', end);
     canvas.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lid = t.identifier; lx = t.clientX; ly = t.clientY; }, { passive: true });
-    document.getElementById('btnJump').addEventListener('touchstart', (e) => { this.jumpPressed = true; e.preventDefault(); }, { passive: false });
+    const jb = document.getElementById('btnJump');
+    jb.addEventListener('touchstart', (e) => { this.jumpPressed = true; this.touchJump = true; e.preventDefault(); }, { passive: false });
+    jb.addEventListener('touchend', () => { this.touchJump = false; });
+    jb.addEventListener('touchcancel', () => { this.touchJump = false; });
     document.getElementById('btnDive').addEventListener('touchstart', (e) => { this.divePressed = true; e.preventDefault(); }, { passive: false });
   }
   // Movement in world space relative to camera: returns {x, z} with length <= 1
@@ -90,6 +93,6 @@ export class Input {
   consume() {
     const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed;
     this.jumpPressed = false; this.divePressed = false;
-    return { jump: j, dive: d };
+    return { jump: j, dive: d, jumpHeld: this.enabled && (this.keys.has('Space') || this.touchJump) };
   }
 }

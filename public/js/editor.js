@@ -1,5 +1,5 @@
 // Avatar editor panel: tabs of items + colour pickers, try-on preview, shop purchases.
-import { SLOTS, COLOR_SLOTS, SKIN_TONES, QUICK_COLORS, findItem, itemKey, isFree, canWear, randomAvatar } from './catalog.js';
+import { SLOTS, COLOR_SLOTS, SKIN_TONES, QUICK_COLORS, findItem, itemKey, isFree, canWear, randomAvatar, abilityFor, abilitiesOf } from './catalog.js';
 
 const TABS = [
   { id: 'body', label: '🧍 Body', slots: ['body'], colors: ['skin'] },
@@ -95,6 +95,13 @@ export class AvatarEditor {
       body.appendChild(grid);
     }
     for (const c of tab.colors) body.appendChild(this.colorRow(c));
+    // abilities the current outfit gives
+    const st = abilitiesOf(this.draft);
+    const box = document.createElement('div'); box.className = 'ed-abils';
+    box.innerHTML = '<h4>Outfit abilities</h4>';
+    if (!st.list.length) box.insertAdjacentHTML('beforeend', '<div>None yet. Items with a ⚡ ability badge give special powers.</div>');
+    for (const a of st.list) { const r = document.createElement('div'); r.textContent = `${a.icon} ${a.name}: ${a.desc}`; box.appendChild(r); }
+    body.appendChild(box);
     const locked = this.lockedItems(acc);
     document.getElementById('edNote').textContent = locked.length
       ? `Trying on: ${locked.map(l => l.name).join(', ')}. ${acc.signedIn ? 'Buy to keep.' : 'Sign in to unlock.'}` : '';
@@ -113,6 +120,8 @@ export class AvatarEditor {
     else if (lvlLocked) { tag.textContent = `🔒 Level ${it.level}`; tag.classList.add('lock'); }
     else if (it.price) tag.textContent = `🪙 ${it.price}`;
     if (tag.textContent) d.appendChild(tag);
+    const ab = abilityFor(slot, it.id);
+    if (ab) { const a = document.createElement('span'); a.className = 'abil'; a.textContent = `${ab.icon} ${ab.desc}`; d.appendChild(a); d.title = `${ab.name}: ${ab.desc}`; }
     if (it.price && !owned && acc.signedIn && !lvlLocked) {
       const b = document.createElement('button'); b.className = 'buy'; b.textContent = acc.coins >= it.price ? 'Buy' : 'Need coins';
       b.disabled = acc.coins < it.price;

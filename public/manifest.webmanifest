@@ -1,8 +1,8 @@
 {
   "name": "PARTYVERSE",
   "short_name": "PARTYVERSE",
-  "description": "Multiplayer party game: jump, dive and survive.",
-  "start_url": "/",
+  "description": "Free multiplayer party game in your browser. 11 games, one crown.",
+  "start_url": "/play",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#6a4cff",

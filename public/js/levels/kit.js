@@ -148,6 +148,8 @@ export class Level {
   spawn(i, n) { const a = i / n * Math.PI * 2; return { x: Math.cos(a) * 4, y: 1, z: Math.sin(a) * 4, ry: 0 }; }
   respawnPoint(body) { return null; }   // races return a checkpoint
   isFinished(pos) { return false; }
+  // 0..1 along a race course (races with a finishZ get this for free)
+  progress(body) { return this.finishZ ? ((body.bestZ ?? body.pos.z) - (this.startZ ?? 0)) / (this.finishZ - (this.startZ ?? 0)) : null; }
   botThink(bot, t, ctx) { return { x: 0, z: 0, jump: false, dive: false }; }
 
   dispose() {

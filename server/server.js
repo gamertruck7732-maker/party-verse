@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { GAMES, planRound } from './games.js';
+import { GAMES, MODES, planRound } from './games.js';
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
@@ -26,22 +26,26 @@ const BOT_NAMES = ['Wobbles', 'Jellybean', 'Sprocket', 'Noodle', 'Pickles', 'Bub
 
 // ---------------- static file server ----------------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+  '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
 const server = http.createServer((req, res) => {
   let url = decodeURIComponent(req.url.split('?')[0]);
   if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url === '/api/config') return json(res, acct.publicConfig());
+  if (url === '/api/stats') return json(res, { online: wss.clients.size, rooms: rooms.size });
   if (url === '/api/leaderboard') return acct.leaderboard().then(d => json(res, d), (e) => json(res, { error: e.message }, 500));
   let base = PUBLIC;
   if (url.startsWith('/lib/three/')) { base = THREE_DIR; url = url.slice('/lib/three'.length); }
   else if (url.startsWith('/lib/addons/')) { base = ADDONS_DIR; url = url.slice('/lib/addons'.length); }
+  if (url === '/' && /[?&]room=/.test(req.url)) { res.writeHead(302, { Location: '/play' + req.url.slice(1) }); return res.end(); }   // old invite links
+  if (url === '/play/') { res.writeHead(301, { Location: '/play' + (req.url.split('?')[1] ? '?' + req.url.split('?')[1] : '') }); return res.end(); }
   if (url === '/') url = '/index.html';
+  if (url === '/play') url = '/play.html';
   const file = path.normalize(path.join(base, url));
   if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    const cache = file.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-cache';   // fonts never change
+    const cache = file.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : file.endsWith('.webp') ? 'public, max-age=86400' : 'no-cache';   // fonts never change
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   });
@@ -181,7 +185,7 @@ class Room {
     s.played.push(plan.game);
     const startAt = now() + 6500;
     this.round = {
-      index: s.roundIndex, game: plan.game, type: g.type, final: plan.final, qualify: plan.qualify,
+      index: s.roundIndex, game: plan.game, type: g.type, final: plan.final, qualify: plan.qualify, twist: plan.twist,
       seed: Math.floor(Math.random() * 1e9), startAt, endAt: startAt + g.duration * 1000,
       participants: [...s.alive], status: new Map([...s.alive].map(id => [id, 'alive'])),
       finishOrder: [], outOrder: [], tiles: new Map(), ended: false,
@@ -200,7 +204,7 @@ class Room {
     return {
       t: 'roundIntro', game: r.game, type: r.type, final: r.final, qualify: r.qualify, seed: r.seed,
       round: r.index + 1, startAt: r.startAt, endAt: r.endAt, participants: r.participants,
-      playlist: this.playlist,
+      playlist: this.playlist, twist: r.twist, mode: MODES[this.playlist]?.name || null,
       bots: r.participants.filter(id => this.players.get(id)?.bot).map(id => ({ id, skill: this.players.get(id).skill })),
       tiles: [...r.tiles.entries()],
       status: [...r.status.entries()],
@@ -455,8 +459,9 @@ wss.on('connection', (ws) => {
         break;
       case 'quick': {
         if (room) room.remove(p);
-        let r = [...rooms.values()].find(r => r.isPublic && r.state === 'lobby' && r.humans().length < MAX_PLAYERS);
-        if (!r) r = new Room(true);
+        const mode = MODES[m.mode] ? m.mode : 'show';
+        let r = [...rooms.values()].find(r => r.isPublic && r.playlist === mode && r.state === 'lobby' && r.humans().length < MAX_PLAYERS);
+        if (!r) { r = new Room(true); r.playlist = mode; }
         r.add(p);
         break;
       }
@@ -480,7 +485,7 @@ wss.on('connection', (ws) => {
         break;
       case 'settings':
         if (room && room.hostId === p.id && room.state === 'lobby') {
-          if (m.playlist === 'show' || GAMES[m.playlist]) room.playlist = m.playlist;
+          if (MODES[m.playlist] || GAMES[m.playlist]) room.playlist = m.playlist;
           if (typeof m.fillBots === 'boolean') room.fillBots = m.fillBots;
           room.sync();
         }

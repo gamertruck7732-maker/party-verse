@@ -1,6 +1,6 @@
 // Character controller: vertical cylinder vs. boxes (with yaw) and cylinders.
 // Colliders are plain objects updated by levels each frame:
-//   { kind:'box', x,y,z, hx,hy,hz, ry, active, bounce, push, conveyor:{x,z}, tile, kill }
+//   { kind:'box', x,y,z, hx,hy,hz, ry, active, bounce, push, conveyor:{x,z}, tile, kill, breakable }
 //   { kind:'cyl', x,y,z, r, hy, ry, ...same flags }
 // Levels call snapshot(col) before moving it so riders can be carried.
 
@@ -33,7 +33,8 @@ export class Body {
     // power effect timers (seconds left)
     this.boostT = 0; this.floatT = 0; this.sprintT = 0; this.shieldT = 0; this.frozenT = 0;
     this.pounding = false;
-    this.speedMult = 1;    // game modifiers (e.g. bomb holders run faster)
+    this.speedMult = 1;
+    this.twist = null;     // Chaos mode: 'lowgrav' | 'turbo' | 'megajump' | 'slippery'    // game modifiers (e.g. bomb holders run faster)
   }
   freeze(secs) { if (this.shieldT > 0) return false; this.frozenT = secs; this.vel.x = 0; this.vel.z = 0; this.diving = false; this.events.push('frozen'); return true; }
   teleport(x, y, z, ry = this.ry) {
@@ -85,8 +86,8 @@ export function step(b, move, act, colliders, dt) {
   // 3. horizontal control
   const ml = Math.hypot(move.x, move.z);
   const control = b.diving ? 0.15 : b.stun > 0 ? 0.25 : 1;
-  const accel = (b.onGround ? 60 : 22) * control;
-  const run = RUN_SPEED * (st ? st.speed : 1) * (b.sprintT > 0 ? 1.4 : 1) * b.speedMult;
+  const accel = (b.onGround ? (b.twist === 'slippery' ? 9 : 60) : 22) * control;
+  const run = RUN_SPEED * (st ? st.speed : 1) * (b.sprintT > 0 ? 1.4 : 1) * b.speedMult * (b.twist === 'turbo' ? 1.3 : 1);
   const tx = move.x * run, tz = move.z * run;
   if (b.frozenT > 0) { const f = Math.exp(-8 * dt); b.vel.x *= f; b.vel.z *= f; }
   else if (!b.diving && b.boostT <= 0) {
@@ -106,7 +107,7 @@ export function step(b, move, act, colliders, dt) {
   }
 
   // 4. jump / dive
-  const jv = JUMP_VEL * (st ? st.jump : 1);
+  const jv = JUMP_VEL * (st ? st.jump : 1) * (b.twist === 'megajump' ? 1.3 : 1);
   if (b.jumpBuffer > 0 && b.coyote > 0 && !b.diving && b.stun <= 0 && b.frozenT <= 0) {
     b.vel.y = jv; b.onGround = false; b.ground = null; b.coyote = 0; b.jumpBuffer = 0;
     b.events.push('jump');
@@ -125,7 +126,7 @@ export function step(b, move, act, colliders, dt) {
   }
 
   // 5. integrate
-  b.vel.y += GRAVITY * dt * (b.floatT > 0 ? 0.35 : 1);
+  b.vel.y += GRAVITY * dt * (b.floatT > 0 ? 0.35 : 1) * (b.twist === 'lowgrav' ? 0.55 : 1);
   if (b.pounding && !b.onGround && b.vel.y < 3) b.vel.y = -28;    // ground pound slam
   if (st && !b.onGround && act.jumpHeld && !b.diving) {
     if (st.jetpack && b.fuel > 0 && b.airTime > 0.15) {        // jetpack thrust
@@ -220,6 +221,7 @@ function collideBox(b, c) {
   const nz = -nlx * sn + nlz * cs;
   b.pos.x += nx * pen; b.pos.z += nz * pen;
   pushReact(b, c, nx, nz);
+  if (c.breakable) { c.active = false; c.brokeAt = performance.now(); b.events.push('smash'); }   // Door Dash: real doors give way
   return 'wall';
 }
 

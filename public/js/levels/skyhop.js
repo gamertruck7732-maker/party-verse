@@ -78,6 +78,7 @@ export class Skyhop extends Level {
     const cp = [...this.nodes].reverse().find(n => n.checkpoint && n.col.node <= best && n.kind !== 'finish') || this.nodes[0];
     return { x: cp.col.x + (Math.random() - 0.5) * 2, y: cp.y + 1, z: cp.col.z + (Math.random() - 0.5) * 2, ry: 0 };
   }
+  progress(body) { return (body.bestNode || 0) / this.finishNode; }
   isFinished(pos, body) { return body.ground && body.ground.node === this.finishNode; }
 
   botThink(bot, t) {

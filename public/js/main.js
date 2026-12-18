@@ -135,7 +135,7 @@ function buildMenu() {
     btn.disabled = false;
   };
   const go = (msg) => () => { initAudio(); sfx.click(); sendHello(); net.send(msg); };
-  $('btnQuick').onclick = go({ t: 'quick' });
+  $('btnQuick').onclick = () => go({ t: 'quick', mode: G.quickMode })();
   $('btnCreate').onclick = go({ t: 'create' });
   $('btnJoin').onclick = () => { const code = $('codeInput').value.trim().toUpperCase(); if (code.length === 4) go({ t: 'join', code })(); else toast('Enter a 4-letter room code'); };
   $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
@@ -144,7 +144,7 @@ function buildMenu() {
 
   $('btnLeave').onclick = () => { net.send({ t: 'leave' }); };
   $('btnCopy').onclick = () => {
-    const url = `${location.origin}/?room=${G.room.code}`;
+    const url = `${location.origin}/play?room=${G.room.code}`;
     navigator.clipboard?.writeText(url).then(() => toast('Invite link copied!'), () => toast(url));
   };
   $('btnStart').onclick = () => { initAudio(); net.send({ t: 'start' }); };
@@ -175,6 +175,13 @@ function buildMenu() {
     li.title = g.desc;
     ll.appendChild(li);
   }
+  // ---- mode picker for Quick Play ----
+  G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'show'; } catch { return 'show'; } })();
+  const paintModes = () => $('modePick').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === G.quickMode)));
+  $('modePick').querySelectorAll('button').forEach(b => b.onclick = () => { G.quickMode = b.dataset.mode; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); });
+  const qm = new URLSearchParams(location.search).get('mode');
+  if (qm && ['show', 'races', 'survival', 'chaos'].includes(qm)) G.quickMode = qm;
+  paintModes();
   // ---- settings: theme + graphics ----
   const tg = $('themeGrid');
   const paintThemes = () => tg.querySelectorAll('.theme-opt').forEach(b => b.classList.toggle('sel', b.dataset.t === document.documentElement.dataset.theme));
@@ -391,7 +398,7 @@ function lobbyStatusText() {
     if (r.autoStartAt) return `Show starts in ${Math.max(0, Math.ceil((r.autoStartAt - net.serverNow()) / 1000))}s`;
     return 'Waiting for players…';
   }
-  return isHost() ? 'You are the host. Pick a playlist and press Start!' : 'Waiting for the host to start…';
+  return isHost() ? "You're the host. Pick a mode or a single game, then press Start." : 'Waiting for the host to start…';
 }
 
 // ---------------- chat ----------------
@@ -480,7 +487,10 @@ function startRound(m) {
   if (!isPart) { G.spectate = null; const sp = G.level.spawn(0, n); input.yaw = sp.ry + Math.PI; }
   // intro card
   const info = INFO[m.game];
-  $('introRound').textContent = m.final ? (m.playlist === 'show' ? 'Final round' : 'Single game') : `Round ${m.round}`;
+  $('introRound').textContent = (m.mode ? m.mode + ', ' : '') + (m.final ? (m.mode ? 'final round' : 'Single game') : `round ${m.round}`);
+  const tw = TWIST_INFO[m.twist];
+  $('introTwist').classList.toggle('hidden', !tw);
+  if (tw) $('introTwist').innerHTML = `<b>${tw.icon} Twist: ${tw.name}</b> ${tw.desc}`;
   $('introIcon').textContent = info.icon;
   document.documentElement.style.setProperty('--game', info.color);
   $('introType').textContent = info.type === 'race' ? 'Race' : info.type === 'score' ? 'Score' : 'Survival';
@@ -732,7 +742,8 @@ function entities() {
 
 function physicsFor(id, body, move, act, dt, ents) {
   const holder = G.bomb?.holders.has(id);
-  body.speedMult = holder ? 1.12 : 1;                // bomb carriers are a bit faster so they can catch up
+  body.speedMult = holder ? 1.12 : 1;
+  body.twist = G.mode === 'round' ? (G.round?.twist || null) : null;                // bomb carriers are a bit faster so they can catch up
   step(body, move, act, G.level.collidersFor ? G.level.collidersFor(body) : G.level.colliders, dt);
   for (const e of ents) if (e.id !== id) separate(body, e.x, e.y, e.z);
   // dive hits
@@ -805,6 +816,12 @@ function nextSpectate() {
   G.spectate = alive[(i + 1) % alive.length];
 }
 
+const TWIST_INFO = {
+  lowgrav:  { icon: '🌙', name: 'Low gravity', desc: 'Everyone floats. Big jumps, slow landings.' },
+  turbo:    { icon: '⚡', name: 'Turbo', desc: 'Everyone runs 30% faster.' },
+  megajump: { icon: '🦘', name: 'Mega jump', desc: 'Jumps go 30% higher.' },
+  slippery: { icon: '🧊', name: 'Slippery', desc: 'The floor is ice. Plan your stops.' },
+};
 // ---------------- main loop ----------------
 const clock = new THREE.Clock();
 let menuYaw = 0;
@@ -870,6 +887,7 @@ function simulate(h, t, act, inRound) {
 }
 
 function frame() {
+  updateTopbar();
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.25);
   const now = net.serverNow();
@@ -1000,6 +1018,16 @@ function frame() {
   world.render();
 }
 
+// Top bar during races: how far along the course you are (best progress, so falls don't shrink it).
+function updateTopbar() {
+  const L = G.level, r = G.round;
+  const racing = G.mode === 'round' && r && L?.type === 'race' && L.progress && !window.__pvBoot?.busy;
+  document.body.classList.toggle('race-progress', !!racing);
+  if (!racing) return;
+  const f = G.myStatus === 'finishing' || r.status.get(net.id) === 'finished' ? 1 : Math.max(0, Math.min(1, L.progress(me.body)));
+  $('topbarFill').style.transform = `scaleX(${f.toFixed(4)})`;
+  $('topbar').setAttribute('aria-valuenow', Math.round(f * 100));
+}
 function updateRoundHud(t, now) {
   const r = G.round;
   // intro card then 3-2-1
@@ -1047,15 +1075,22 @@ function updateRoundHud(t, now) {
 
 // ---------------- boot ----------------
 // wait (briefly) for the web font so name tags and signs drawn into 3D textures use it too
+window.__pvBoot?.step(70);
 await fontsReady();
 buildMenu();
 enterMenu();
 frame();
+window.__pvBoot?.step(85);
 const authReady = auth.init().then(renderAccount);
 net.connect().then(async () => {
   $('connStatus').textContent = 'Connected ✓';
+  window.__pvBoot?.done();
+  if (new URLSearchParams(location.search).get('create') === '1' && !new URLSearchParams(location.search).get('room')) {
+    history.replaceState(null, '', '/play');
+    setTimeout(() => $('btnCreate').click(), 300);     // "Play with friends" from the website
+  }
   sendHello();
   await authReady;
   await sendAuth();
-  window.__pv = { G, net, me, cam: world.camera };   // handy for debugging in the console
+  window.__pv = { G, net, me, cam: world.camera, input, world };   // handy for debugging in the console
 });

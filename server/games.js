@@ -11,11 +11,24 @@ export const GAMES = {
   lava:     { id: 'lava',     name: 'Lava Climb',    type: 'survival', duration: 110, final: true },
   bombtag:  { id: 'bombtag',  name: 'Bomb Tag',      type: 'survival', duration: 150, final: true },
   coinrush: { id: 'coinrush', name: 'Coin Rush',     type: 'score',    duration: 70,  final: true },
+  doordash: { id: 'doordash', name: 'Door Dash',     type: 'race',     duration: 110, final: false },
+  hammerhill: { id: 'hammerhill', name: 'Hammer Hill', type: 'race',   duration: 130, final: false },
+  blockparty: { id: 'blockparty', name: 'Block Party', type: 'survival', duration: 100, final: true },
 };
 
-export const OPENERS = ['gauntlet', 'skyhop', 'coinrush'];
+export const OPENERS = ['gauntlet', 'skyhop', 'coinrush', 'doordash', 'hammerhill'];
 export const FINALS = Object.values(GAMES).filter(g => g.final).map(g => g.id);
 const ALL = Object.keys(GAMES);
+const OF = (...types) => ALL.filter(id => types.includes(GAMES[id].type));
+
+// Show modes: which games a show draws from, and whether rounds get a random twist.
+export const MODES = {
+  show:     { name: 'Classic Show',      games: ALL },
+  races:    { name: 'Race Rush',         games: OF('race') },
+  survival: { name: 'Survival Showdown', games: OF('survival', 'score') },
+  chaos:    { name: 'Chaos',             games: ALL, twists: true },
+};
+export const TWISTS = ['lowgrav', 'turbo', 'megajump', 'slippery'];
 
 const pick = (arr, avoid = []) => {
   const pool = arr.filter(a => !avoid.includes(a));
@@ -25,20 +38,25 @@ const pick = (arr, avoid = []) => {
 
 // Decide the next round of a show given who is still in.
 export function planRound({ roundIndex, aliveCount, maxRounds, played, playlist }) {
-  if (playlist !== 'show') {
+  const mode = MODES[playlist];
+  if (!mode) {
     const g = GAMES[playlist];
     return { game: g.id, final: true, qualify: g.type === 'race' ? aliveCount : 1 };
   }
   const isFinal = aliveCount <= 4 || roundIndex >= maxRounds - 1;
   let game;
-  if (isFinal) game = pick(FINALS, played);
-  else if (roundIndex === 0) game = pick(OPENERS);
-  else game = pick(ALL, played);
+  const pool = mode.games;
+  const finals = pool.filter(id => GAMES[id].final);
+  const openers = pool.filter(id => OPENERS.includes(id));
+  if (isFinal) game = pick(finals.length ? finals : pool, played);
+  else if (roundIndex === 0) game = pick(openers.length ? openers : pool);
+  else game = pick(pool, played);
   const g = GAMES[game];
   let qualify;
   if (isFinal) qualify = 1;
   else if (g.type === 'race') qualify = Math.max(2, Math.ceil(aliveCount * 0.62));
   else qualify = Math.max(2, Math.ceil(aliveCount * 0.55));
   qualify = Math.min(qualify, aliveCount - 1 || 1);
-  return { game, final: isFinal, qualify };
+  const twist = mode.twists ? TWISTS[Math.floor(Math.random() * TWISTS.length)] : null;
+  return { game, final: isFinal, qualify, twist };
 }

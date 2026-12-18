@@ -2,6 +2,23 @@
 
 A multiplayer 3D party-game platform for the browser: walk around a hub with friends, then compete in a **Party Show** of elimination rounds across five original mini-games until one player takes the crown. Empty spots are filled with bots, so it's fun solo too.
 
+## Website and game
+
+- `/` is the public website (`public/index.html`, `css/site.css`, `js/site.js`): hero, games, modes, FAQ and a live leaderboard.
+- `/play` is the game (`public/play.html`). `/play?mode=chaos` preselects a mode, `/play?create=1` opens a private room, and old `/?room=CODE` invite links redirect to `/play?room=CODE`.
+- `/api/stats` returns `{ online, rooms }` (the website only shows the count once 8+ people are on).
+
+## Modes
+
+| Mode | Games | Extra |
+|---|---|---|
+| Classic Show | all 11 | |
+| Race Rush | races only | final is a race, first across wins |
+| Survival Showdown | survival + score | |
+| Chaos | all 11 | a random twist each round: low gravity, turbo, mega jump or slippery |
+
+A slim bar at the top of the game fills while it loads, then shows your progress during races.
+
 ## Features
 
 - **Real-time multiplayer** over WebSockets: quick-play matchmaking, private rooms with 4-letter codes and shareable invite links (`/?room=CODE`), host migration, late-joiner spectating, chat.

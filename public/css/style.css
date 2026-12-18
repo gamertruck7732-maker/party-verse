@@ -563,3 +563,41 @@ body.touch .mute.full { right: calc(110px + env(safe-area-inset-right)); }
 body.touch .wallet { right: calc(158px + env(safe-area-inset-right)); }
 .count:empty { min-height: 0; margin: 0; }
 .intro-card .count { margin-top: 8px; }
+
+/* ---------- top progress bar: page load, then race progress ---------- */
+.topbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 200; pointer-events: none; transition: opacity .35s ease, height .25s ease; }
+.topbar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s ease;
+  background: linear-gradient(90deg, var(--accent), var(--hot) 70%, var(--sun)); box-shadow: 0 0 10px var(--glow); }
+body.booted .topbar { opacity: 0; }
+body.booted.race-progress .topbar { opacity: 1; height: 7px; background: color-mix(in srgb, #1a1440 35%, transparent); }
+body.race-progress .topbar i { transition: transform .15s linear; border-radius: 0 4px 4px 0; }
+body.race-progress .topbar::after { content: '🏁'; position: absolute; right: 4px; top: 8px; font-size: 16px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+@media (prefers-reduced-motion: reduce) { .topbar i { transition: none; } }
+
+/* ---------- mode picker ---------- */
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 14px 0 10px; }
+.modes button { display: grid; gap: 1px; text-align: left; padding: 8px 10px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; font-family: var(--font); box-shadow: 0 3px 0 var(--line); transition: transform .06s ease; }
+.modes button b { font-size: var(--fs-sm); font-weight: var(--w-bold); letter-spacing: -0.005em; }
+.modes button small { font-size: 12px; color: var(--ink-2); }
+.modes button[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); box-shadow: 0 3px 0 var(--accent-edge); }
+.modes button:active { transform: translateY(2px); }
+@media (max-height: 560px) { .modes button small { display: none; } .modes { margin: 8px 0 6px; } }
+
+/* ---------- chaos twist on the intro card ---------- */
+.intro-card .twist { margin: 0 22px 10px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--sun) 24%, var(--panel)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+.intro-card .twist b { display: block; }
+
+/* controls strip: key caps instead of dot-separated text */
+.help { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; font-weight: var(--w-regular); }
+.help span { white-space: nowrap; }
+.help kbd { font-family: var(--font); font-size: 12px; font-weight: var(--w-bold); display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 1px; text-align: center;
+  border-radius: 6px; background: rgba(255,255,255,.16); box-shadow: inset 0 -2px 0 rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.18); color: #fff; }
+.homelink { text-decoration: none; }
+.row.foot { flex-wrap: wrap; gap: 4px 10px; }
+/* 11 games: a tighter lineup board */
+.lineup ol { gap: 4px; }
+.lineup li { grid-template-columns: 30px 1fr auto; padding: 3px 8px 3px 3px; border-radius: 12px; }
+.lineup .gi { width: 30px; height: 30px; border-radius: 9px; font-size: 16px; }
+@media (max-height: 860px) { .lineup-note { display: none; } .lineup { padding-bottom: 14px; } }
+@media (max-height: 720px) { .lineup { display: none; } }
+.help { max-width: min(860px, 92vw); }

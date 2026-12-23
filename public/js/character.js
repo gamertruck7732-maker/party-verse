@@ -137,22 +137,24 @@ function nameSprite(name, { level = 0, verified = false } = {}) {
   c.width = 320; c.height = 72;
   const x = c.getContext('2d');
   const badge = level ? `Lv ${level}` : '';
-  x.font = font(700, 30, true);
+  // arcade name tag: outlined lettering, yellow level chip, no background box
+  x.font = font(400, 32, true);
   const nw = x.measureText(name).width;
-  x.font = font(700, 21);
-  const bw = badge ? x.measureText(badge).width + 18 : 0;
-  const total = Math.min(316, nw + 28 + (bw ? bw + 8 : 0) + (verified ? 26 : 0));
-  const left = (320 - total) / 2;
-  x.fillStyle = 'rgba(20,20,40,0.62)';
-  x.beginPath(); x.roundRect(left, 12, total, 46, 23); x.fill();
-  let cx = left + 14;
+  x.font = font(400, 20, true);
+  const bw = badge ? x.measureText(badge).width + 16 : 0;
+  const total = Math.min(316, nw + (bw ? bw + 8 : 0) + (verified ? 28 : 0));
+  let cx = (320 - total) / 2;
+  x.lineJoin = 'round'; x.textBaseline = 'middle';
   if (bw) {
-    x.fillStyle = '#ffd23f'; x.beginPath(); x.roundRect(cx - 4, 21, bw, 28, 14); x.fill();
-    x.fillStyle = '#3a2400'; x.font = font(700, 21); x.textBaseline = 'middle'; x.fillText(badge, cx + 5, 36);
-    cx += bw + 6;
+    x.fillStyle = '#ffc400'; x.strokeStyle = '#0e1b4d'; x.lineWidth = 4;
+    x.beginPath(); x.roundRect(cx, 22, bw, 28, 9); x.fill(); x.stroke();
+    x.fillStyle = '#3a2200'; x.font = font(400, 20, true); x.fillText(badge, cx + 8, 37);
+    cx += bw + 8;
   }
-  x.fillStyle = '#fff'; x.font = font(700, 30, true); x.textBaseline = 'middle'; x.fillText(name, cx, 36);
-  cx += nw + 6;
+  x.font = font(400, 32, true);
+  x.strokeStyle = '#0e1b4d'; x.lineWidth = 8; x.strokeText(name, cx, 37);
+  x.fillStyle = '#fff'; x.fillText(name, cx, 37);
+  cx += nw + 4;
   if (verified) { x.fillStyle = '#4ea8ff'; x.beginPath(); x.arc(cx + 10, 35, 11, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(cx + 5, 35); x.lineTo(cx + 9, 40); x.lineTo(cx + 16, 30); x.stroke(); }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -428,6 +430,29 @@ function emojiSprite(icon) {
   sp.scale.set(0.9, 0.9, 1); sp.renderOrder = 11;
   return sp;
 }
+// Chat speech bubble: white rounded box with a tail, word-wrapped to two lines.
+function sayBubble(text) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  const F = `600 30px -apple-system, BlinkMacSystemFont, "Google Sans Flex", "Segoe UI", Roboto, sans-serif, ${EMOJI_FONT}`;
+  x.font = F;
+  const words = String(text).split(/\s+/), lines = [''];
+  for (const w of words) { const t = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w; if (x.measureText(t).width > 340 && lines[lines.length - 1]) { if (lines.length === 2) { lines[1] += '…'; break; } lines.push(w); } else lines[lines.length - 1] = t; }
+  const w = Math.min(380, Math.max(...lines.map(l => x.measureText(l).width)) + 40), h = lines.length * 38 + 26;
+  c.width = Math.ceil(w) + 8; c.height = h + 26;
+  x.font = F; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#ffffff'; x.strokeStyle = '#0e1b4d'; x.lineWidth = 5;
+  const r = 18, X = 4, Y = 4, W = c.width - 8, H = h - 4;
+  x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r);
+  x.lineTo(c.width / 2 + 12, Y + H); x.lineTo(c.width / 2, Y + H + 18); x.lineTo(c.width / 2 - 12, Y + H);
+  x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = '#1a1446';
+  lines.forEach((l, i) => x.fillText(l, c.width / 2, Y + 13 + 19 + i * 38));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  const k = 0.0068; sp.scale.set(c.width * k, c.height * k, 1); sp.renderOrder = 12;
+  sp.center.set(0.5, 0);
+  return sp;
+}
 function bombMesh() {
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({ color: '#1e1e2e', roughness: 0.3, metalness: 0.3 }));
@@ -523,6 +548,12 @@ export class Character {
     this.bubble.position.y = this.height + (this.showName ? 1.05 : 0.7);
     this.root.add(this.bubble);
   }
+  say(text) {
+    if (this.sayS) { this.root.remove(this.sayS); this.sayS.material.map.dispose(); this.sayS.material.dispose(); }
+    this.sayS = sayBubble(text); this.sayT = 4.5;
+    this.sayS.position.y = this.height + (this.showName ? 0.8 : 0.45);
+    this.root.add(this.sayS);
+  }
   makeTag() {
     if (this.tag) { this.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
     this.tag = nameSprite(this.name, { level: this.level, verified: this.verified });
@@ -568,6 +599,11 @@ export class Character {
     this.rig.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
     this.headG.rotation.y = Math.sin(this.t * 0.7) * 0.08 * (1 - run);
     // emotes override the pose for a moment
+    if (this.sayT > 0) {
+      this.sayT -= dt;
+      if (this.sayS) this.sayS.material.opacity = Math.min(1, this.sayT * 2);
+      if (this.sayT <= 0 && this.sayS) { this.root.remove(this.sayS); this.sayS.material.map.dispose(); this.sayS.material.dispose(); this.sayS = null; }
+    }
     if (this.emoteT > 0) {
       this.emoteT -= dt;
       const e = this.emoteKind, tt = this.t;

@@ -1,19 +1,19 @@
 // UI themes + graphics quality. Themes are CSS token sets switched by <html data-theme="...">.
 export const THEMES = [
-  { id: 'toybox',   name: 'Toybox',          swatch: ['#6c4bff', '#ff4fa3', '#ffc233', '#ffffff'] },
-  { id: 'midnight', name: 'Midnight Arcade', swatch: ['#3ee6ff', '#ff4fd8', '#1d1940', '#0f0c26'] },
-  { id: 'sunset',   name: 'Sunset Show',     swatch: ['#ff5a36', '#b83cff', '#ffb020', '#fff0e6'] },
-  { id: 'mint',     name: 'Mint Fresh',      swatch: ['#10b989', '#ff6b9a', '#ffc233', '#e9fbf4'] },
+  { id: 'toybox',   name: 'Arcade Blue', swatch: ['#2f7bff', '#1a49d6', '#ffc400', '#36d147'] },
+  { id: 'midnight', name: 'Galaxy',      swatch: ['#6a3cff', '#4321c4', '#3ee6ff', '#ff4fa3'] },
+  { id: 'sunset',   name: 'Lava',        swatch: ['#ff6a3d', '#e0402a', '#ffc400', '#9c1f22'] },
+  { id: 'mint',     name: 'Jungle',      swatch: ['#17c48c', '#0d9a72', '#ffc400', '#ff4fa3'] },
 ];
 const KEY = 'pv-theme', GFX = 'pv-gfx';
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
-export function currentTheme() { return localStorage.getItem(KEY) || (systemDark() ? 'midnight' : 'toybox'); }
+export function currentTheme() { return localStorage.getItem(KEY) || 'toybox'; }
 export function applyTheme(id) {
   const t = THEMES.find(x => x.id === id) ? id : 'toybox';
   document.documentElement.dataset.theme = t;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = t === 'midnight' ? '#1d1940' : t === 'sunset' ? '#ff5a36' : t === 'mint' ? '#10b989' : '#6c4bff';
+  if (meta) meta.content = t === 'midnight' ? '#4321c4' : t === 'sunset' ? '#e0402a' : t === 'mint' ? '#0d9a72' : '#1a49d6';
   return t;
 }
 export function setTheme(id) { localStorage.setItem(KEY, id); return applyTheme(id); }

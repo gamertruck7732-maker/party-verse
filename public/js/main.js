@@ -13,7 +13,7 @@ import { usePower, poundImpact, applyFx, playFx, tickPower } from './powers.js';
 import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted } from './audio.js';
 import { angleLerp } from './util.js';
-import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS } from './catalog.js';
+import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS, REWARDS, GIFT, QUICK_CHAT, QUICK_EMOJI, levelUpReward } from './catalog.js';
 import { COIN_SPOTS } from './levels/coinspots.js';
 import { Auth } from './auth.js';
 import { AvatarEditor } from './editor.js';
@@ -102,7 +102,7 @@ function snapAvatar(id, s) {
 // ---------------- UI: menu ----------------
 function buildMenu() {
   $('nameInput').value = profile.name;
-  $('nameInput').addEventListener('input', (e) => { profile.name = e.target.value.trim().slice(0, 16) || 'Guest'; saveProfile(); sendHello(); });
+  $('nameInput').addEventListener('input', (e) => { profile.name = e.target.value.trim().slice(0, 16) || 'Guest'; saveProfile(); sendHello(); $('pName').textContent = profile.name; });
   const openEditor = () => { initAudio(); sfx.click(); editor.open(currentAvatar()); };
   $('btnAvatar').onclick = openEditor;
   $('btnAvatar2').onclick = openEditor;
@@ -150,21 +150,17 @@ function buildMenu() {
   $('btnStart').onclick = () => { initAudio(); net.send({ t: 'start' }); };
   $('playlist').onchange = (e) => net.send({ t: 'settings', playlist: e.target.value });
   $('fillBots').onchange = (e) => net.send({ t: 'settings', fillBots: e.target.checked });
-  $('btnMute').onclick = () => { G.muted = !G.muted; setMuted(G.muted); $('btnMute').textContent = G.muted ? '🔇' : '🔊'; };
-  // ---- marquee bulbs around the logo (the one ambient animation) ----
-  const mq = $('marquee');
-  const per = [9, 3, 9, 3];   // top, right, bottom, left
-  let k = 0;
-  per.forEach((n, side) => {
-    for (let i = 0; i < n; i++) {
-      const b = document.createElement('i'); b.className = 'bulb';
-      const f = (i + 0.5) / n;
-      const [x, y] = side === 0 ? [f, 0] : side === 1 ? [1, f] : side === 2 ? [1 - f, 1] : [0, 1 - f];
-      b.style.left = `${x * 100}%`; b.style.top = `${y * 100}%`;
-      b.style.animationDelay = `${(k++ % 2) * 0.6}s`;
-      mq.appendChild(b);
-    }
-  });
+  const toggleMute = () => { G.muted = !G.muted; setMuted(G.muted); $('btnMute').textContent = $('btnMuteHome').textContent = G.muted ? '🔇' : '🔊'; };
+  $('btnMute').onclick = toggleMute; $('btnMuteHome').onclick = toggleMute;
+  // ---- home screen rail + top bar ----
+  $('btnQuests').onclick = () => { renderQuests(); show('questsModal', true); sfx.click(); };
+  $('btnGames').onclick = () => { show('gamesModal', true); sfx.click(); };
+  const openProfile = () => { if (auth.enabled && !account && !auth.user) G.openAuth('signup'); else show('profileModal', true); sfx.click(); };
+  $('profileCard').onclick = openProfile;
+  $('profileCard').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfile(); } };
+  $('coinPill').onclick = () => { renderEarn(); show('coinsModal', true); sfx.click(); };
+  $('btnGift').onclick = () => { initAudio(); net.send({ t: 'gift' }); };
+  setInterval(paintGift, 1000);
   // ---- lineup board ----
   const ll = $('lineupList');
   for (const [id, g] of Object.entries(INFO)) {
@@ -177,8 +173,25 @@ function buildMenu() {
   }
   // ---- mode picker for Quick Play ----
   G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'show'; } catch { return 'show'; } })();
-  const paintModes = () => $('modePick').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === G.quickMode)));
-  $('modePick').querySelectorAll('button').forEach(b => b.onclick = () => { G.quickMode = b.dataset.mode; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); });
+  const MODES = [
+    { id: 'show', name: '🏆 Classic', desc: 'Every game can come up' },
+    { id: 'races', name: '🏁 Race Rush', desc: 'Races only, first to finish wins' },
+    { id: 'survival', name: '🛡️ Survival', desc: 'No finish lines. Last one standing' },
+    { id: 'chaos', name: '🌀 Chaos', desc: 'A wild twist every round' },
+  ];
+  $('modeDots').innerHTML = MODES.map(() => '<i></i>').join('');
+  const paintModes = () => {
+    const k = Math.max(0, MODES.findIndex(m => m.id === G.quickMode)), m = MODES[k];
+    $('modeName').textContent = m.name; $('modeDesc').textContent = m.desc;
+    [...$('modeDots').children].forEach((d, i) => d.classList.toggle('on', i === k));
+  };
+  const stepMode = (d) => { const k = MODES.findIndex(m => m.id === G.quickMode); G.quickMode = MODES[(k + d + MODES.length) % MODES.length].id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
+  $('modePick').querySelectorAll('.arrow').forEach(b => b.onclick = () => stepMode(+b.dataset.dir));
+  $('modeMid').onclick = () => stepMode(1);
+  // swipe the mode card on touch screens
+  let sx = null;
+  $('modePick').addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  $('modePick').addEventListener('touchend', (e) => { if (sx != null) { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 40) stepMode(dx < 0 ? 1 : -1); } sx = null; });
   const qm = new URLSearchParams(location.search).get('mode');
   if (qm && ['show', 'races', 'survival', 'chaos'].includes(qm)) G.quickMode = qm;
   paintModes();
@@ -195,7 +208,7 @@ function buildMenu() {
   const gfxHints = { auto: 'Auto picks the best setting for this device.', high: 'Sharpest picture and full shadows. Uses more battery.', low: 'Lower resolution, no shadows or clouds. Smoother on older phones.' };
   const paintGfx = () => { const g = currentGfx(); $('gfxSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.gfx === g)); $('gfxHint').textContent = gfxHints[g]; };
   $('gfxSeg').querySelectorAll('button').forEach(b => b.onclick = () => { world.setQuality(setGfx(b.dataset.gfx)); paintGfx(); sfx.click(); });
-  $('btnSettings').onclick = () => { paintThemes(); paintGfx(); show('settingsModal', true); };
+  $('btnSettings').onclick = $('btnSettingsHome').onclick = () => { paintThemes(); paintGfx(); show('settingsModal', true); };
   // ---- emotes ----
   const tray = $('emoteTray');
   EMOTES.forEach((e, i) => {
@@ -208,12 +221,7 @@ function buildMenu() {
   $('btnEmote').addEventListener('click', () => show('emoteTray', $('emoteTray').classList.contains('hidden')));
   $('powerHud').addEventListener('click', () => { input.powerPressed = true; });
   // ---- mobile / tablet ----
-  $('btnChat').addEventListener('click', () => {
-    document.body.classList.add('chatting');
-    const ci = $('chatInput'); ci.classList.remove('hidden'); ci.focus();
-  });
-  $('chatInput').addEventListener('blur', () => setTimeout(() => { document.body.classList.remove('chatting'); $('chatInput').classList.add('hidden'); }, 150));
-  $('chatInput').placeholder = input.isTouch ? 'Type a message…' : 'Press Enter to chat';
+  buildChat();
   const fsOk = document.fullscreenEnabled || document.webkitFullscreenEnabled;
   const updateFs = () => show('btnFull', !!fsOk && document.body.classList.contains('touch') && !document.fullscreenElement);
   $('btnFull').onclick = async () => {
@@ -229,7 +237,7 @@ function buildMenu() {
   updateFs();
   $('btnLobbyToggle').onclick = () => {
     const c = document.querySelector('.lobby-card'); c.classList.toggle('collapsed');
-    $('btnLobbyToggle').textContent = c.classList.contains('collapsed') ? '▸' : '▾';
+    $('btnLobbyToggle').firstChild.textContent = c.classList.contains('collapsed') ? '▸' : '▾';
   };
   world.canvas.addEventListener('click', () => { initAudio(); if (G.mode === 'round' && G.myStatus !== 'alive') nextSpectate(); });
 }
@@ -269,16 +277,68 @@ function doEmote(i) {
 function renderQuests() {
   const box = $('questBox');
   const q = account?.quests;
-  if (!q || !q.list) { show('questBox', false); return; }
-  box.innerHTML = '<h4>Daily quests</h4>';
+  if (!q || !q.list) {
+    box.innerHTML = `<p class="quests-empty">${auth.enabled ? 'Sign in to get 3 new quests every day. Each one pays coins when you finish it.' : 'Daily quests need an account, and accounts are not set up on this server yet.'}</p>`;
+    if (auth.enabled && !account) { const b = document.createElement('button'); b.className = 'btn green wide'; b.innerHTML = '<span>Sign in</span>'; b.onclick = () => { show('questsModal', false); G.openAuth('signin'); }; box.appendChild(b); }
+    show('questBadge', false); return;
+  }
+  box.innerHTML = '';
+  let open = 0;
   for (const it of q.list) {
     const Q = QUESTS[it.id]; if (!Q) continue;
+    if (!it.done) open++;
     const row = document.createElement('div'); row.className = 'q' + (it.done ? ' done' : '');
-    row.innerHTML = `<span class="nm"></span><span class="bar"><i style="width:${Math.round(it.n / Q.goal * 100)}%"></i></span><span class="rw">${it.done ? '✓' : `${it.n}/${Q.goal}`} · 🪙${Q.reward}</span>`;
-    row.querySelector('.nm').textContent = Q.name;
+    row.innerHTML = `<span class="nm"></span><span class="rw">${it.done ? '✓ Done' : `🪙 ${Q.reward}`}</span><span class="bar"><i style="width:${Math.round(it.n / Q.goal * 100)}%"></i></span>`;
+    row.querySelector('.nm').textContent = `${Q.name} (${Math.min(it.n, Q.goal)} of ${Q.goal})`;
     box.appendChild(row);
   }
-  show('questBox', true);
+  $('questBadge').textContent = open; show('questBadge', open > 0);
+}
+// "Get coins": every way to earn, with the gift claimable right here.
+function renderEarn() {
+  const qSum = account?.quests?.list?.reduce((a, it) => a + (QUESTS[it.id]?.reward || 0), 0) || 0;
+  const ways = [
+    ['🎁', 'Free gift', `Every ${GIFT.hours} hours`, `+${GIFT.coins}`, 'gift'],
+    ['📅', 'Daily bonus', 'First time you play each day', `+${REWARDS.daily.coins}`],
+    ['📋', 'Daily quests', '3 new goals every day', qSum ? `+${qSum}` : 'up to +700'],
+    ['🎮', 'Play a round', 'Every round you play', `+${REWARDS.playRound.coins}`],
+    ['✅', 'Qualify', 'Make it to the next round', `+${REWARDS.qualify.coins}`],
+    ['👑', 'Win the show', 'Take the crown', `+${REWARDS.winShow.coins}`],
+    ['⭐', 'Level up', 'More XP, bigger reward', `+${levelUpReward((account?.level || 1) + 1)}`],
+  ];
+  if (auth.enabled && !account) ways.unshift(['🎉', 'Create an account', 'Welcome bonus, once', `+${REWARDS.starting.coins}`, 'signup']);
+  const el = $('earnList'); el.innerHTML = '';
+  for (const [ic, nm, sub, amt, act] of ways) {
+    const d = document.createElement('div'); d.className = 'way';
+    d.innerHTML = `<span class="wi">${ic}</span><span><b></b><small></small></span>`;
+    d.querySelector('b').textContent = nm; d.querySelector('small').textContent = sub;
+    if (act === 'gift') {
+      const b = document.createElement('button'); b.className = 'btn green small'; b.id = 'earnGift';
+      b.innerHTML = `<span>${giftReady() ? `Claim ${amt}` : giftLeft()}</span>`; b.disabled = !giftReady();
+      b.onclick = () => { initAudio(); net.send({ t: 'gift' }); };
+      d.appendChild(b);
+    } else if (act === 'signup') {
+      const b = document.createElement('button'); b.className = 'btn yellow small'; b.innerHTML = `<span>${amt}</span>`;
+      b.onclick = () => { show('coinsModal', false); G.openAuth('signup'); }; d.appendChild(b);
+    } else { const a = document.createElement('span'); a.className = 'amt'; a.textContent = amt; d.appendChild(a); }
+    el.appendChild(d);
+  }
+  $('earnNote').textContent = account ? 'Coins buy outfits in the Avatar shop. Some items give you abilities too.'
+    : G.pending ? `You have ${G.pending} coins waiting. Sign in or create an account to keep them.`
+    : 'Guests earn coins too. Sign in before you leave and they are added to your account.';
+}
+// ---- free gift timer ----
+G.giftAt = 0;   // time the next gift unlocks (ms since epoch)
+const giftReady = () => Date.now() >= G.giftAt;
+function giftLeft() {
+  const s = Math.max(0, Math.ceil((G.giftAt - Date.now()) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`;
+}
+function paintGift() {
+  const r = giftReady();
+  $('btnGift').classList.toggle('ready', r);
+  $('giftTime').textContent = r ? 'Free!' : giftLeft();
+  const eb = $('earnGift'); if (eb) { eb.disabled = !r; eb.firstChild.textContent = r ? `Claim +${GIFT.coins}` : giftLeft(); }
 }
 async function sendAuth() {
   if (!auth.user) return;
@@ -313,21 +373,29 @@ const editor = new AvatarEditor({
 function renderAccount() {
   const el = $('account');
   show('guestName', !account);
-  if (!auth.enabled) { el.innerHTML = '<div class="guest">Playing as guest<small>Accounts are not set up on this server yet.</small></div>'; return; }
-  if (!account) {
-    el.innerHTML = `<div class="guest">${auth.user ? 'Signing you in…' : 'Playing as guest'}<small>Sign in to save your avatar, earn coins and XP, and unlock shop items.</small></div>
-      <div class="acts"><button class="btn primary" id="accIn">Sign in</button><button class="btn" id="accUp">Create account</button></div>`;
-    $('accIn').onclick = () => G.openAuth('signin');
-    $('accUp').onclick = () => G.openAuth('signup');
+  // top-left profile card
+  const lvl = account?.level || 1;
+  $('lvlNum').textContent = lvl;
+  $('pName').textContent = account ? account.username : (profile.name || 'Guest');
+  if (account) { const base = xpForLevel(lvl), next = xpForLevel(lvl + 1); $('xpFill').style.width = Math.round((account.xp - base) / (next - base) * 100) + '%'; }
+  else $('xpFill').style.width = '0%';
+  $('pSub').textContent = account ? `${account.wins} wins, ${account.shows} shows` : auth.enabled ? 'Tap to sign in and keep your coins' : 'Playing as a guest';
+  // wallet: real coins, or a guest's unbanked coins
+  $('coinNum').textContent = account ? account.coins : (G.pending || 0);
+  $('coinPend').textContent = !account && G.pending ? 'to keep' : '';
+  if (account && account.giftWait != null) G.giftAt = Date.now() + account.giftWait;
+  paintGift();
+  // profile modal
+  if (!auth.enabled) el.innerHTML = '<div class="guest">Playing as a guest<small>Accounts are not set up on this server yet, so coins and outfits are not saved.</small></div>';
+  else if (!account) {
+    el.innerHTML = `<div class="guest">${auth.user ? 'Signing you in…' : 'Playing as a guest'}<small>Sign in to save your avatar, coins and level.${G.pending ? ` Your ${G.pending} guest coins come with you.` : ''}</small></div>
+      <div class="acts"><button class="btn green" id="accIn"><span>Sign in</span></button><button class="btn yellow" id="accUp"><span>Create account</span></button></div>`;
+    $('accIn').onclick = () => { show('profileModal', false); G.openAuth('signin'); };
+    $('accUp').onclick = () => { show('profileModal', false); G.openAuth('signup'); };
   } else {
-    const lvl = account.level, base = xpForLevel(lvl), next = xpForLevel(lvl + 1);
-    const pct = Math.round((account.xp - base) / (next - base) * 100);
-    el.innerHTML = `<div class="who"><span class="lvl">Lv ${lvl}</span><span class="nm"></span><span class="verified">✔</span></div>
-      <div class="xpbar"><div style="width:${pct}%"></div></div>
-      <div class="stats"><span>🪙 ${account.coins}</span><span>🏆 ${account.wins} wins</span><span>🎮 ${account.shows} shows</span><span>✅ ${account.qualified} qualified</span></div>
-      <div class="acts"><button class="btn" id="accRename">Rename</button><button class="btn" id="accOut">Sign out</button></div>`;
-    el.querySelector('.nm').textContent = account.username;
-    $('accOut').onclick = signOut;
+    el.innerHTML = `<div class="acct-stats"><div><b>${account.coins}</b>coins</div><div><b>Lv ${lvl}</b>level</div><div><b>${account.wins}</b>wins</div><div><b>${account.qualified}</b>rounds qualified</div></div>
+      <div class="acts"><button class="btn" id="accRename"><span>Rename</span></button><button class="btn red" id="accOut"><span>Sign out</span></button></div>`;
+    $('accOut').onclick = () => { show('profileModal', false); signOut(); };
     $('accRename').onclick = () => {
       const n = prompt('New display name (2-16 characters)', account.username);
       if (n && n.trim().length >= 2) net.send({ t: 'rename', name: n.trim() });
@@ -335,8 +403,8 @@ function renderAccount() {
   }
   renderQuests();
   const w = $('wallet');
-  w.textContent = account ? `🪙 ${account.coins} · Lv ${account.level}` : '';
-  show('wallet', !!account && G.mode !== 'menu');
+  w.textContent = account ? `🪙 ${account.coins}   Lv ${account.level}` : G.pending ? `🪙 ${G.pending}` : '';
+  show('wallet', (!!account || !!G.pending) && G.mode !== 'menu');
 }
 
 async function showLeaderboard() {
@@ -402,27 +470,67 @@ function lobbyStatusText() {
 }
 
 // ---------------- chat ----------------
+const chatOpen = () => document.body.classList.contains('chat-open');
+function openChat(focus = true) {
+  if (G.mode === 'menu') return;
+  document.body.classList.add('chat-open'); input.keys?.clear?.(); input.releaseTouches?.();
+  G.unread = 0; $('chatBadge').classList.add('hidden');
+  if (focus && !input.isTouch) $('chatInput').focus();
+  const log = $('chatLog'); log.scrollTop = log.scrollHeight;
+}
+function closeChat() { document.body.classList.remove('chat-open'); $('chatInput').blur(); $('chatInput').value = ''; }
+function sendChat(text) {
+  text = String(text || '').trim();
+  if (text) net.send({ t: 'chat', text });
+}
+function buildChat() {
+  const q = $('quickChat');
+  QUICK_CHAT.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { net.send({ t: 'chat', q: i }); sfx.click(); if (input.isTouch) closeChat(); }; q.appendChild(b); });
+  QUICK_EMOJI.forEach((e) => { const b = document.createElement('button'); b.className = 'emo'; b.textContent = e; b.onclick = () => { sendChat(e); sfx.click(); if (input.isTouch) closeChat(); }; q.appendChild(b); });
+  $('chatSend').onclick = () => { sendChat($('chatInput').value); $('chatInput').value = ''; if (input.isTouch) closeChat(); else $('chatInput').focus(); };
+  $('chatClose').onclick = closeChat;
+  $('btnChat').addEventListener('click', () => chatOpen() ? closeChat() : openChat(false));
+  $('chatInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); sendChat($('chatInput').value); closeChat(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
+    e.stopPropagation();
+  });
+  $('chatHint').textContent = 'Enter to chat, T for quick chat';
+}
 function addChat(m) {
   const d = document.createElement('div');
-  if (m.sys) { d.className = 'sys'; d.textContent = m.text; }
-  else { const b = document.createElement('b'); b.style.color = m.color; b.textContent = m.name + ': '; d.append(b, document.createTextNode(m.text)); }
+  if (m.sys) { d.className = 'msg sys'; d.textContent = m.text; }
+  else {
+    d.className = 'msg' + (m.id === net.id ? ' mine' : '') + (m.quick ? ' quick' : '');
+    const b = document.createElement('span'); b.className = 'who'; b.style.color = m.color; b.textContent = m.name;
+    d.append(b, document.createTextNode(m.text));
+    // speech bubble over the sender's head
+    const ch = m.id === net.id ? me.char : (G.avatars.get(m.id)?.char || G.bots.get(m.id)?.char);
+    ch?.say?.(m.text);
+    if (m.id !== net.id) sfx.click?.();
+    if (input.isTouch && !chatOpen() && m.id !== net.id) { G.unread = (G.unread || 0) + 1; $('chatBadge').textContent = G.unread > 9 ? '9+' : G.unread; $('chatBadge').classList.remove('hidden'); }
+  }
   const log = $('chatLog');
   log.appendChild(d);
-  while (log.children.length > 8) log.firstChild.remove();
+  while (log.children.length > 40) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
 }
 addEventListener('keydown', (e) => {
-  const ci = $('chatInput');
-  if (e.key === 'Enter' && G.mode !== 'menu') {
-    if (ci.classList.contains('hidden')) { ci.classList.remove('hidden'); ci.focus(); input.keys.clear(); }
-    else { if (ci.value.trim()) net.send({ t: 'chat', text: ci.value.trim() }); ci.value = ''; ci.classList.add('hidden'); ci.blur(); document.body.classList.remove('chatting'); }
-    e.preventDefault();
-  } else if (e.key === 'Escape') { ci.value = ''; ci.classList.add('hidden'); ci.blur(); document.body.classList.remove('chatting'); }
-  else if (e.code === 'KeyF' && document.activeElement !== ci && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
-});
+  const typing = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (typing || G.mode === 'menu' || editor.isOpen) return;
+  if (e.key === 'Enter') { e.preventDefault(); openChat(true); }
+  else if (e.code === 'KeyT') { e.preventDefault(); chatOpen() ? closeChat() : openChat(false); }
+  else if (e.key === 'Escape' && chatOpen()) closeChat();
+  else if (/^Digit[0-9]$/.test(e.code) && chatOpen() && !e.repeat) {
+    const i = (+e.code.slice(5) + 9) % 10; if (QUICK_CHAT[i]) { net.send({ t: 'chat', q: i }); closeChat(); e.stopImmediatePropagation(); }
+  }
+  else if (e.code === 'KeyF' && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
+}, true);
 
 // ---------------- modes ----------------
 function enterHub() {
   G.mode = 'hub';
+  document.body.classList.remove('home');
   G.round = null;
   G.myStatus = 'hub';
   clearBots();
@@ -441,11 +549,12 @@ function enterHub() {
   refreshAbilities();
   // small touch screens: keep the lobby card out of the joystick's way (tap ▸ to expand)
   if (input.isTouch && (innerWidth <= 700 || innerHeight <= 500)) {
-    document.querySelector('.lobby-card').classList.add('collapsed'); $('btnLobbyToggle').textContent = '▸';
+    document.querySelector('.lobby-card').classList.add('collapsed'); $('btnLobbyToggle').firstChild.textContent = '▸';
   }
 }
 function enterMenu() {
   G.mode = 'menu';
+  document.body.classList.add('home'); closeChat();
   G.room = null;
   clearBots();
   for (const a of G.avatars.values()) a.char.dispose();
@@ -560,10 +669,16 @@ net.on('profile', (m) => {
   refreshAbilities();
   editor.refresh();
 });
+net.on('giftWait', (m) => { G.giftAt = Date.now() + m.wait; paintGift(); toast(`Your next free gift is ready in ${giftLeft()}.`); });
+net.on('chatSlow', () => addChat({ sys: true, text: 'Slow down a little, then try again.' }));
 net.on('reward', (m) => {
+  if (m.labels?.includes('Free gift')) { G.giftAt = Date.now() + GIFT.hours * 3600e3; sfx.win(); paintGift(); renderEarn(); toast(`🎁 Free gift: +${m.coins} 🪙${m.guest ? '. Sign in to keep it' : ''}`, 3200); }
+  if (m.guest) { G.pending = m.pending; renderAccount(); if (!m.labels?.includes('Free gift')) setTimeout(() => toast(`+${m.coins} 🪙 ${auth.enabled ? '(sign in to keep them)' : ''}`, 3000), 1600); return; }
+  if (m.labels?.includes('Free gift')) { if (m.profile) { account = { ...account, ...m.profile, avatar: account?.avatar || m.profile.avatar }; renderAccount(); editor.refresh(); } return; }
+  if (m.labels?.includes(REWARDS.guest.label)) G.pending = 0;
   if (m.profile) { account = { ...account, ...m.profile, avatar: account?.avatar || m.profile.avatar }; renderAccount(); editor.refresh(); }
   const bits = [m.coins ? `+${m.coins} 🪙` : '', m.xp ? `+${m.xp} XP` : ''].filter(Boolean).join('  ');
-  if (bits) setTimeout(() => toast(`${m.labels.join(' · ')}  ${bits}`, 3200), 1600);
+  if (bits) setTimeout(() => toast(`${m.labels.join(', ')}: ${bits}`, 3200), 1600);
   if (m.levelUp) setTimeout(() => { banner(`LEVEL ${m.levelUp}!`, 'good', 2200); sfx.win(); }, 2600);
 });
 net.on('bought', (m) => { sfx.qualify(); toast(`Unlocked ${findItem(m.slot, m.id)?.name || 'item'}!`); });
@@ -965,6 +1080,8 @@ function frame() {
   const playing = (G.mode === 'hub' || (G.mode === 'round' && G.myStatus === 'alive')) && $('authModal').classList.contains('hidden');
   if (playing !== G.wasPlaying) { G.wasPlaying = playing; document.body.classList.toggle('playing', playing); if (!playing) input.releaseTouches?.(); }
   document.body.classList.toggle('editing', editor.isOpen);
+  document.body.classList.toggle('home', G.mode === 'menu');
+  document.body.classList.toggle('in-lobby', G.mode === 'hub');
 
   // --- camera ---
   const editing = editor.isOpen && (G.mode === 'menu' || G.mode === 'hub' || G.mode === 'wait');

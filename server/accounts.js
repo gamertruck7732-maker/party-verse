@@ -1,7 +1,7 @@
 // Appwrite-backed player accounts: JWT verification, profiles, rewards, shop, leaderboard.
 // All writes happen here on the game server with an API key; browsers can only read their own profile.
 import { Client, Account, TablesDB, Query, Permission, Role } from 'node-appwrite';
-import { REWARDS, levelFromXp, sanitizeAvatar, findItem, itemKey, DEFAULT_AVATAR, QUESTS, levelUpReward } from '../public/js/catalog.js';
+import { GIFT, REWARDS, levelFromXp, sanitizeAvatar, findItem, itemKey, DEFAULT_AVATAR, QUESTS, levelUpReward } from '../public/js/catalog.js';
 
 const cfg = {
   endpoint: process.env.APPWRITE_ENDPOINT,
@@ -48,7 +48,7 @@ function toRow(p) {
 }
 export const levelOf = (p) => levelFromXp(p.xp);
 export const access = (p) => p ? { signedIn: true, owned: p.owned, level: levelOf(p) } : { signedIn: false };
-export const publicProfile = (p) => p && ({ ...p, level: levelOf(p), quests: dailyQuests(p) });
+export const publicProfile = (p) => p && ({ ...p, level: levelOf(p), quests: dailyQuests(p), giftWait: giftWait(p) });
 
 // ---------- daily quests: 3 per player per day, picked deterministically ----------
 const QUEST_KEYS = Object.keys(QUESTS);
@@ -59,7 +59,7 @@ export function dailyQuests(p) {
   const keys = [...QUEST_KEYS], list = [];
   let h = hash(p.id + d);
   while (list.length < 3) { list.push({ id: keys.splice(h % keys.length, 1)[0], n: 0, done: false }); h = Math.floor(h / 7) + 9973; }
-  p.quests = { date: d, list };
+  p.quests = { date: d, list, gift: p.quests?.gift || 0 };
   return p.quests;
 }
 // Advance a quest; completed quests pay out immediately. Returns [{name, reward}] for newly finished ones.
@@ -139,6 +139,17 @@ export function award(profile, keys, stats = null) {
   save(profile);
   return { coins, xp, labels, levelUp: after > before ? after : 0 };
 }
+
+// Free gift every GIFT.hours. Returns ms until the next one, or the summary when claimed.
+export function claimGift(profile) {
+  const q = dailyQuests(profile), wait = (q.gift || 0) + GIFT.hours * 3600e3 - Date.now();
+  if (wait > 0) return { wait };
+  q.gift = Date.now(); profile.coins += GIFT.coins; save(profile);
+  return { coins: GIFT.coins, xp: 0, labels: ['Free gift'], levelUp: 0 };
+}
+export const giftWait = (profile) => Math.max(0, (dailyQuests(profile).gift || 0) + GIFT.hours * 3600e3 - Date.now());
+// Coins a guest earned this session, banked on sign-in.
+export function bank(profile, coins) { if (coins > 0) { profile.coins += coins; save(profile); } }
 
 export function buy(profile, slot, id) {
   const it = findItem(slot, id);

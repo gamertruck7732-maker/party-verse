@@ -51,7 +51,7 @@ export class Input {
     let sid = null, cx = 0, cy = 0;
     const looks = new Map();                         // touch id -> last {x, y}
     let pinch = null;
-    const isUi = (el) => el.closest && el.closest('button, input, select, .modal, .editor, .menu-card, .lobby-card, #chat, .overlay .results-card');
+    const isUi = (el) => el.closest && el.closest('button, input, select, a, .modal, .editor, .menu-card, .lobby-card, #chat, .overlay .results-card, .home-top, .rail, .rooms, .play-zone, .emote-tray');
     const startStick = (t) => {
       sid = t.identifier; cx = t.clientX; cy = t.clientY;
       stick.style.left = (cx - R) + 'px'; stick.style.top = (cy - R) + 'px';

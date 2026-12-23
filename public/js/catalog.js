@@ -110,12 +110,16 @@ export const levelFromXp = (xp) => Math.floor(Math.sqrt(Math.max(0, xp) / 60)) +
 export const xpForLevel = (lvl) => (lvl - 1) * (lvl - 1) * 60;
 
 export const REWARDS = {
-  playRound: { coins: 5, xp: 10, label: 'Played a round' },
-  qualify: { coins: 15, xp: 25, label: 'Qualified' },
-  winShow: { coins: 100, xp: 150, label: 'Won the show!' },
-  daily: { coins: 50, xp: 0, label: 'Daily login bonus' },
-  starting: { coins: 150, xp: 0, label: 'Welcome bonus' },
+  playRound: { coins: 20, xp: 10, label: 'Played a round' },
+  qualify: { coins: 40, xp: 25, label: 'Qualified' },
+  winShow: { coins: 300, xp: 150, label: 'Won the show!' },
+  daily: { coins: 150, xp: 0, label: 'Daily login bonus' },
+  starting: { coins: 500, xp: 0, label: 'Welcome bonus' },
+  guest: { coins: 0, xp: 0, label: 'Coins you earned as a guest' },
 };
+// Free gift: claim every GIFT_HOURS from the menu.
+export const GIFT = { coins: 120, hours: 4 };
+export const GUEST_BANK_MAX = 3000;
 
 // ---------- item abilities ----------
 // Premium items grant gameplay perks. Effects stack across slots (with caps) via abilitiesOf().
@@ -208,13 +212,18 @@ export function powerOf(avatar) {
 
 // ---------- daily quests ----------
 export const QUESTS = {
-  play3:    { name: 'Play 3 rounds',            goal: 3,  reward: 60 },
-  qualify2: { name: 'Qualify 2 times',          goal: 2,  reward: 80 },
-  win1:     { name: 'Win a show',               goal: 1,  reward: 150 },
-  coins10:  { name: 'Grab 10 coins in Coin Rush', goal: 10, reward: 70 },
-  power5:   { name: 'Use your power 5 times',   goal: 5,  reward: 50 },
-  tag3:     { name: 'Pass the bomb 3 times',    goal: 3,  reward: 60 },
-  lava1:    { name: 'Survive Lava Climb',       goal: 1,  reward: 80 },
-  race1:    { name: 'Finish a race',            goal: 1,  reward: 50 },
+  play3:    { name: 'Play 3 rounds',            goal: 3,  reward: 120 },
+  qualify2: { name: 'Qualify 2 times',          goal: 2,  reward: 160 },
+  win1:     { name: 'Win a show',               goal: 1,  reward: 300 },
+  coins10:  { name: 'Grab 10 coins in Coin Rush', goal: 10, reward: 140 },
+  power5:   { name: 'Use your power 5 times',   goal: 5,  reward: 100 },
+  tag3:     { name: 'Pass the bomb 3 times',    goal: 3,  reward: 120 },
+  lava1:    { name: 'Survive Lava Climb',       goal: 1,  reward: 160 },
+  race1:    { name: 'Finish a race',            goal: 1,  reward: 100 },
 };
-export const levelUpReward = (lvl) => 50 * lvl;
+export const levelUpReward = (lvl) => 100 * lvl;
+
+// ---------- chat ----------
+// Quick chat: one tap on touch screens. Sent by index so they're always safe to show.
+export const QUICK_CHAT = ['GG! 🎉', 'Good luck! 🍀', 'Nice one! 👏', 'Let\'s go! 🔥', 'Oops 😅', 'Wait for me!', 'Rematch? 🔁', 'Thanks! 🙌', 'So close! 😩', 'Follow me! 🏃'];
+export const QUICK_EMOJI = ['😂', '😎', '😭', '😡', '👍', '❤️', '🤯', '👑'];

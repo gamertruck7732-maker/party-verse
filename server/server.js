@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GAMES, MODES, planRound } from './games.js';
 import * as acct from './accounts.js';
-import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf } from '../public/js/catalog.js';
+import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -327,7 +327,8 @@ class Room {
     this.broadcast({ t: 'roundEnd', reason, qualified, eliminated, game: r.game, scores: r.type === 'score' ? [...r.scores.entries()] : null });
     for (const id of r.participants) {
       const p = this.players.get(id);
-      if (!p || p.bot || !p.user) continue;
+      if (!p || p.bot) continue;
+      if (!p.user) { this.guestReward(p, qualified.includes(id) ? ['playRound', 'qualify'] : ['playRound']); continue; }
       p.user.rounds++;
       const keys = ['playRound'];
       if (qualified.includes(id)) { keys.push('qualify'); p.user.qualified++; }
@@ -355,6 +356,7 @@ class Room {
     const w = this.players.get(winnerId);
     if (w) w.wins = (w.wins || 0) + 1;
     if (w && w.user) { w.user.wins++; this.reward(w, ['winShow']); this.quest(w, 'win1'); }
+    else if (w && !w.bot) this.guestReward(w, ['winShow']);
     this.broadcast({ t: 'podium', winner: winnerId || null, name: w ? w.name : null });
     this.sync();
     this.later(7000, () => this.toLobby());
@@ -371,6 +373,12 @@ class Room {
     this.maybeAutoStart();
   }
 
+  // Guests earn coins too; they're held on the connection and banked when they sign in.
+  guestReward(p, keys) {
+    const coins = keys.reduce((a, k) => a + (REWARDS[k]?.coins || 0), 0);
+    p.pending = Math.min(GUEST_BANK_MAX, (p.pending || 0) + coins);
+    this.send(p, { t: 'reward', guest: true, coins, xp: 0, labels: keys.map(k => REWARDS[k].label), levelUp: 0, pending: p.pending });
+  }
   reward(p, keys) {
     const r = acct.award(p.user, keys, abilitiesOf(p.avatar));
     this.send(p, { t: 'reward', ...r, profile: acct.publicProfile(p.user) });
@@ -389,6 +397,19 @@ class Room {
 // ---------------- connections ----------------
 const wss = new WebSocketServer({ server, path: '/ws' });
 const clean = (s, n) => String(s || '').replace(/[<>]/g, '').trim().slice(0, n);
+// Chat filter: masks swear words (also with symbols swapped in, like sh1t) and links.
+const BAD = ['fuck', 'shit', 'bitch', 'cunt', 'pussy', 'asshole', 'slut', 'whore', 'nigg', 'retard', 'wank', 'twat', 'porn'];   // caught inside words
+const BAD_WORD = ['sex', 'dick', 'cock', 'fag', 'kys', 'prick', 'bastard', 'tits'];                                               // whole words only
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i' };
+function filterChat(text) {
+  if (!text) return '';
+  text = text.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '***').replace(/\S+\.(?:com|net|org|gg|io|xyz|ru)\b\S*/gi, '***');
+  return text.split(/(\s+)/).map(w => {
+    const n = w.toLowerCase().replace(/[013457@$!]/g, c => LEET[c]).replace(/[^a-z]/g, '');
+    const c = n.replace(/(.)\1+/g, '$1'), hit = (x) => BAD.some(b => x.includes(b) || x.includes(b.replace(/(.)\1+/g, '$1'))) || BAD_WORD.some(b => x === b || x === b + 's');
+    return n && (hit(n) || hit(c)) ? '*'.repeat(Math.min(w.length, 8)) : w;
+  }).join('');
+}
 
 wss.on('connection', (ws) => {
   const p = { id: 'p' + (nextId++), ws, name: 'Player', avatar: randomAvatar(), room: null, wins: 0, user: null };
@@ -424,6 +445,7 @@ wss.on('connection', (ws) => {
           p.name = profile.username;
           p.avatar = profile.avatar;
           sendProfile();
+          if (p.pending > 0) { acct.bank(profile, p.pending); rewards.push({ ...REWARDS.guest, coins: p.pending }); p.pending = 0; }
           if (rewards.length) sendMe({ t: 'reward', coins: rewards.reduce((a, r) => a + r.coins, 0), xp: 0, labels: rewards.map(r => r.label), levelUp: 0, profile: acct.publicProfile(profile) });
           if (p.room) p.room.sync();
         }).catch((e) => { console.error('[auth]', e.message); sendMe({ t: 'authFailed', text: 'Sign-in could not be verified' }); });
@@ -587,9 +609,32 @@ wss.on('connection', (ws) => {
         room.later(1200, () => room.spawnCoin());
         break;
       }
-      case 'chat':
-        if (room) room.broadcast({ t: 'chat', name: p.name, color: p.avatar?.shirtColor || '#ffffff', text: clean(m.text, 120) });
+      case 'gift': {
+        if (p.user) {
+          const r = acct.claimGift(p.user);
+          if (r.wait) return sendMe({ t: 'giftWait', wait: r.wait });
+          sendMe({ t: 'reward', ...r, profile: acct.publicProfile(p.user) });
+        } else {
+          const wait = (p.giftAt || 0) + GIFT.hours * 3600e3 - now();
+          if (wait > 0) return sendMe({ t: 'giftWait', wait });
+          p.giftAt = now(); p.pending = Math.min(GUEST_BANK_MAX, (p.pending || 0) + GIFT.coins);
+          sendMe({ t: 'reward', guest: true, coins: GIFT.coins, xp: 0, labels: ['Free gift'], levelUp: 0, pending: p.pending });
+        }
         break;
+      }
+      case 'chat': {
+        if (!room) break;
+        // spam guard: at most 1 message per 0.8s and 6 per 10s
+        const t = now(); p.chatTimes = (p.chatTimes || []).filter(x => t - x < 10000);
+        if (t - (p.chatTimes.at(-1) || 0) < 800 || p.chatTimes.length >= 6) return sendMe({ t: 'chatSlow' });
+        let text, quick = false;
+        if (Number.isInteger(m.q) && QUICK_CHAT[m.q]) { text = QUICK_CHAT[m.q]; quick = true; }
+        else text = filterChat(clean(m.text, 120));
+        if (!text) break;
+        p.chatTimes.push(t);
+        room.broadcast({ t: 'chat', id: p.id, name: p.name, color: p.avatar?.shirtColor || '#ffffff', text, quick });
+        break;
+      }
       case 'emote': {
         const e = m.e | 0;
         if (room && e >= 0 && e < 8 && now() - (p.emoteAt || 0) > 800) { p.emoteAt = now(); room.broadcast({ t: 'emote', id: p.id, e }); }

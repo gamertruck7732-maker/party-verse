@@ -1012,8 +1012,10 @@ export class Life {
   }
   results(list) {
     const el = this.$('navResults');
-    el.innerHTML = list.map((p, i) => `<li><button data-i="${i}"><span class="ri">${p.icon || '📍'}</span><span class="rt"><b>${esc(p.name)}</b><small>${esc([p.label, p.address, p.district].filter(v => v && v !== p.name).join(' · '))}</small></span><em>${fmtDist(p.dist ?? 0)}</em></button></li>`).join('') || '<li class="empty">Nothing found. Try an address like 12 Baker Street, a shop name or a district.</li>';
+    const canSend = this.onFoot && !this.riding && this.parked && !this.inside;
+    el.innerHTML = list.map((p, i) => `<li class="${canSend && !p.follow ? 'can-send' : ''}"><button data-i="${i}"><span class="ri">${p.icon || '📍'}</span><span class="rt"><b>${esc(p.name)}</b><small>${esc([p.label, p.address, p.district].filter(v => v && v !== p.name).join(' · '))}</small></span><em>${fmtDist(p.dist ?? 0)}</em></button>${canSend && !p.follow ? `<button class="send-car" data-send="${i}" title="Send your car here without you">🚗 Send car</button>` : ''}</li>`).join('') || '<li class="empty">Nothing found. Try an address like 12 Baker Street, a shop name or a district.</li>';
     el.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { this.setDest(list[+b.dataset.i]); this.show('phone', false); });
+    el.querySelectorAll('button[data-send]').forEach(b => b.onclick = () => { this.sendCar(list[+b.dataset.send]); this.show('phone', false); });
     this.drawMap(list);
   }
 
@@ -1254,15 +1256,24 @@ export class Life {
     for (let i = 1; i < pts.length - 1; i++) { const a = out[out.length - 1], b = pts[i], d = pts[i + 1]; if (Math.abs((b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0])) > 1) out.push(b); }
     out.push(pts[pts.length - 1]); return out;
   }
-  startSummon() {
-    const c = this.drive.car, t = this.summonTarget();
+  // send your car somewhere on its own: same brain as summoning, but to a fixed place, and it parks there
+  sendCar(p) {
+    if (!p) return;
+    if (!this.onFoot || !this.parked) return this.toast('Get out of your car first, then send it on its own', 2400);
+    if (this.summon) this.endSummon(false, '');
+    const k = p.side != null ? C.kerbOf(p) : { x: p.x, z: p.z };
+    const charge = p.kind === 'charger' || p.cat === 'supercharger';
+    this.startSummon({ x: k.x, z: k.z, name: p.name, charge, at: p });
+  }
+  startSummon(to) {
+    const c = this.drive.car, t = to ? { x: to.x, z: to.z } : this.summonTarget();
     if (this.inside) this.goOut(true);
-    this.summon = { tgt: t, path: this.summonPath(c, t), pidx: 0, re: 2, ap: { final: { ...t, name: 'you' }, mode: null, check: 0, stuck: 0, used: [], noCharge: true }, dist0: 0, wasFlying: !!c.flying };
+    this.summon = { tgt: t, path: this.summonPath(c, t), pidx: 0, re: 2, ap: { final: { ...t, name: to?.name || 'you' }, mode: null, check: 0, stuck: 0, used: [], noCharge: true }, dist0: 0, wasFlying: !!c.flying, to };
     this.summon.dist0 = this.summonLeft();
     this.level.extra = []; this.level.boxesAt = null;
-    this.$('smTitle').textContent = `Your ${CARS[c.type]?.name || 'car'} is on its way`;
+    this.$('smTitle').textContent = to ? `Your ${CARS[c.type]?.name || 'car'} is driving to ${to.name}` : `Your ${CARS[c.type]?.name || 'car'} is on its way`;
     this.show('summonCard', true); this.paintSummon();
-    this.toast(`📲 Summoning your car. It's ${fmtDist(this.summon.dist0)} away`, 2400); this.sfx.click?.();
+    this.toast(to ? `📲 Sending your car to ${to.name}, ${fmtDist(this.summon.dist0)} away` : `📲 Summoning your car. It's ${fmtDist(this.summon.dist0)} away`, 2400); this.sfx.click?.();
     // live cameras in the card: one camera per frame, drawn before the main view
     const cvs = [...this.$('summonCard').querySelectorAll('canvas')]; let i = 0;
     const tick = () => {
@@ -1285,7 +1296,7 @@ export class Life {
     const S = this.summon, c = this.drive.car, w = this.walker;
     // you moved: meet you where you are now
     S.re -= h;
-    if (S.re <= 0) { S.re = 2; const t = this.summonTarget(); if (Math.hypot(t.x - S.tgt.x, t.z - S.tgt.z) > 25) { S.tgt = t; S.ap.final = { ...t, name: 'you' }; S.path = this.summonPath(c, t); S.pidx = 0; } }
+    if (S.re <= 0 && !S.to) { S.re = 2; const t = this.summonTarget(); if (Math.hypot(t.x - S.tgt.x, t.z - S.tgt.z) > 25) { S.tgt = t; S.ap.final = { ...t, name: 'you' }; S.path = this.summonPath(c, t); S.pidx = 0; } }
     if (S.wasFlying && !c.flying) { S.path = this.summonPath(c, S.tgt); S.pidx = 0; }   // just landed: a fresh, short route
     S.wasFlying = !!c.flying;
     // progress along the route
@@ -1322,11 +1333,21 @@ export class Life {
     c.vx = c.vz = 0; c.speed = 0;
     this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
     this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
-    if (arrived) {
+    if (arrived && S.to) {
+      if (S.to.charge && S.to.at?.i != null) {
+        const st = C.stallsOf(S.to.at.i, S.to.at.j).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0];
+        c.x = st.x; c.z = st.z; c.ry = st.ry + Math.PI; c.y = 0;
+        this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type }; this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
+      }
+      this.$('smTitle').textContent = `Your car has parked at ${S.to.name}`;
+      this.$('smEta').textContent = S.to.charge ? '⚡ It\u2019s charging. Summon it back any time' : 'Summon it back any time: press E or tap 🚗'; this.$('smBar').style.width = '100%';
+      this.toast(S.to.charge ? `⚡ Your car is charging at ${S.to.name}` : `🅿️ Your car has parked at ${S.to.name}`, 3000); this.sfx.coin?.();
+      setTimeout(() => { if (!this.summon) this.show('summonCard', false); }, 3200);
+    } else if (arrived) {
       this.$('smTitle').textContent = 'Your car is here'; this.$('smEta').textContent = `${document.body.classList.contains('touch') ? 'Tap 🚗' : 'Press E'} to get in`; this.$('smBar').style.width = '100%';
       this.toast(`🚗 Your car is here. ${document.body.classList.contains('touch') ? 'Tap 🚗' : 'Press E'} to get in`, 2800); this.sfx.coin?.();
       setTimeout(() => { if (!this.summon) this.show('summonCard', false); }, 2600);
-    } else { this.show('summonCard', false); this.toast(msg || '🛑 Your car has stopped. Summon it again any time', 2600); }
+    } else { this.show('summonCard', false); if (msg !== '') this.toast(msg || '🛑 Your car has stopped. Summon it again any time', 2600); }
   }
 
   // ---------- riding in a friend's car ----------
@@ -1476,6 +1497,7 @@ export class Life {
       : pas.length ? `<ul class="car-pas">${pas.map(([id, n]) => `<li>👤 ${esc(n)} <button class="btn" data-kick="${id}">Ask to get out</button></li>`).join('')}</ul>`
       : `<p class="hint">Nobody's in your car. Friends can walk up to it while you're in it and get in.</p>`);
     if (!live) html += `<p class="hint">Park and walk away, and you can watch your car's cameras live from here.</p>`;
+    if (this.parked && this.onFoot && !this.riding) html += `<h3 class="ph-h">Send it somewhere</h3><div class="pl-acts"><button class="btn" data-x="sendhome">🏠 Send it home</button><button class="btn" data-x="sendcharge">⚡ Send it to charge</button><button class="btn" data-x="summon">📲 Bring it to me</button></div><p class="hint">Or search for any place in 📱 Maps and tap 🚗 Send car.</p>`;
     html += `<h3 class="ph-h">Cameras</h3>${tog('pv-cams', false, '📹 Show all four cameras', 'Front, rear and both sides, live while you drive')}${tog('pv-rearcam', true, '🔙 Rear camera when reversing', 'Comes on by itself when you back up')}`;
     html += `<h3 class="ph-h">Sentry Mode</h3>${tog('pv-sentry', true, '🛡️ Sentry Mode', 'Your parked car watches while you\u2019re away, and records a still if anyone gets close')}`;
     html += this.sentry.length ? `<ul class="sentry-list">${this.sentry.map(e => `<li>${e.img ? `<img src="${e.img}" alt="${esc(e.cam)} camera still">` : '<i class="sentry-pending">📹</i>'}<div><b>${esc(e.text)}</b><small>${e.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${e.cam} camera</small></div></li>`).join('')}</ul><button class="btn" data-x="clear">Clear recordings</button>` : `<p class="hint">No recordings yet. Sentry Mode starts when you park and walk away.</p>`;
@@ -1485,6 +1507,9 @@ export class Life {
     el.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { const id = b.dataset.kick; this.net.send({ t: 'car', k: 'kick', to: id }); this.passengers.delete(id); this.paintRideChip(); this.paintCarPane(); });
     el.querySelector('[data-x="getout"]')?.addEventListener('click', () => { this.show('phone', false); this.endRide(); });
     el.querySelector('[data-x="clear"]')?.addEventListener('click', () => { this.sentry = []; this.paintCarPane(); });
+    el.querySelector('[data-x="sendhome"]')?.addEventListener('click', () => { this.show('phone', false); this.sendCar({ ...this.home, name: 'your home', side: this.home.side }); });
+    el.querySelector('[data-x="sendcharge"]')?.addEventListener('click', () => { const P = this.parked, ch = C.placesNear(P.x, P.z, 'supercharger', 1, 60)[0]; this.show('phone', false); if (ch) this.sendCar(ch); else this.toast('No Supercharger found nearby', 2000); });
+    el.querySelector('[data-x="summon"]')?.addEventListener('click', () => { this.show('phone', false); this.startSummon(); });
     el.querySelector('[data-x="watch"]')?.addEventListener('click', (e) => { const on = !this.camView; this.phoneCams(on); e.target.textContent = on ? '⏹ Stop watching' : '📹 Watch my car live'; });
     if (this.camView) { this.phoneCams(true); const wb = el.querySelector('[data-x="watch"]'); if (wb) wb.textContent = '⏹ Stop watching'; }
   }

@@ -948,3 +948,7 @@ body.touch .car-cams.rear-only { grid-template-columns: 240px; bottom: calc(190p
 .sm-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5b8cff, #2ee59d); transition: width .3s; }
 .sm-acts { display: flex; justify-content: flex-end; }
 body.touch .summon-card { top: 64px; }
+/* map results: send your car to a place */
+#navResults li.can-send { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+#navResults .send-car { white-space: nowrap; padding: 6px 10px; border-radius: 9px; border: 1px solid rgba(91, 140, 255, .5); background: rgba(91, 140, 255, .14); color: inherit; font: 700 12px var(--font); cursor: pointer; }
+#navResults .send-car:hover, #navResults .send-car:focus-visible { background: rgba(91, 140, 255, .3); }

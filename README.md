@@ -208,3 +208,4 @@ tools/
 - **Watch your car from your phone:** 📱 Car → *Your car, live* shows all four cameras when you're away from it, however far.
 - **Self-driving charging:** at a Supercharger it now waits until the battery is 100% before setting off.
 - **Summon your car:** far from your car, pressing E (or 🚗) makes it drive itself to the street next to you (the Roadster flies when that's quicker). A pop-up shows its live front and rear cameras, its speed, the distance and the ETA, and it follows you if you move. Stop the car any time.
+- **Send your car somewhere:** when you're out of it, tap 🚗 Send car on any place in 📱 Maps, or use 📱 Car → Send it home / Send it to charge / Bring it to me. It drives (or flies) there on its own with the live camera pop-up, and parks. At a Supercharger it pulls into a bay and charges while you're away (parked cars now charge at Superchargers and at your home charger).

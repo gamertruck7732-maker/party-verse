@@ -122,7 +122,7 @@ export class Social {
       li.querySelector('b').textContent = f.n; li.querySelector('small').textContent = (f.voice ? '🎙 ' : '') + f.status;
       const acts = li.querySelector('.acts');
       const btn = (t, cls, fn, title) => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = t; if (title) b.title = title; b.onclick = (e) => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
-      if (f.online && f.code && f.code === this.roomCode?.()) { const h = document.createElement('span'); h.className = 'here'; h.textContent = 'With you'; acts.appendChild(h); }
+      if (f.online && f.code && f.code === this.roomCode?.()) { if (this.onNavigate?.(f.n, true)) btn('🧭', 'primary', () => this.onNavigate(f.n), `Directions to ${f.n}`); else { const h = document.createElement('span'); h.className = 'here'; h.textContent = 'With you'; acts.appendChild(h); } }
       else if (f.online && f.code) btn('Join', 'primary', () => this.onJoin(f.code));
       if (f.online && this.inRoom?.()) btn('Invite', '', () => this.net.send({ t: 'invite', u: f.u }));
       btn('⋯', 'ghost', () => this.menu(f), 'More');

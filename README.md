@@ -192,3 +192,8 @@ tools/
 1. Create `public/js/levels/mygame.js` extending `Level` from `kit.js`. Build colliders with `this.box()` / `this.cyl()` (flags: `bounce`, `push`, `conveyor`), animate them in `this.movers`, and implement `spawn(i, n)`, `botThink(bot, t, ctx)`, plus `isFinished()` / `respawnPoint()` for races.
 2. Register it in `levels/index.js` (`LEVELS` and `INFO`).
 3. Add it to `GAMES` in `server/games.js` (type, duration, whether it can be a final), and to the playlist `<select>` in `index.html`.
+
+### More City Drive features
+- **Find people:** 📱 Maps → 👥 People lists everyone in your session, friends first. Pick one for directions that follow them as they move. In the friends panel, 🧭 does the same.
+- **Job tutorials:** the first shift in each job walks you through how it works. Replay from 📱 Jobs → 🎓 How this job works.
+- **Self-driving:** every car except the Roadster. Set a destination, then press 🤖 or P. It keeps left, slows for corners, stops for traffic and people, and parks at the end. Steer or brake to take over.

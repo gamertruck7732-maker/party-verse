@@ -552,6 +552,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyF' && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
   else if (e.code === 'KeyE' && life?.on && G.mode === 'round') life.action();
   else if (e.code === 'KeyM' && life?.on) { if ($('phone').classList.contains('hidden')) life.openPhone(); else show('phone', false); }
+  else if (e.code === 'KeyP' && life?.on && G.mode === 'round') life.toggleAuto();
   else if (e.code === 'KeyC' && drive?.on && !life?.onFoot) drive.setType(drive.type + 1);
   else if (e.code === 'KeyF' && drive?.on && G.myStatus === 'alive' && !life?.onFoot) drive.toggleFly();
 }, true);
@@ -1001,7 +1002,7 @@ function driveTick(h, t, act, inRound) {
     if (live) pickups(net.id, me.body);
     return driveBots(h, t, inRound);
   }
-  const ctrl = live ? input.drive() : { throttle: 0, steer: 0, brake: true, boost: false };
+  const ctrl = live ? (life?.auto ? life.autoCtrl(input.drive(), h) : input.drive()) : { throttle: 0, steer: 0, brake: true, boost: false };
   drive.stepLocal(ctrl, otherCars(net.id), h);
   if (life?.on) life.carStep(c, h);
   me.body.pos.x = c.x; me.body.pos.y = c.y; me.body.pos.z = c.z; me.body.ry = c.ry;
@@ -1432,6 +1433,20 @@ life = new Life({ world, $, show, toast, sfx, net, input, me, drive, getCode: ()
     renderAccount();
   } });
 drive.life = life;
+// who else is in the city: for directions to friends (and anyone else) in your session
+life.players = () => {
+  const out = [];
+  if (!G.round || G.round.game !== 'citydrive') return out;
+  for (const [id, a] of G.avatars) {
+    if (id === net.id || G.round.status.get(id) !== 'alive') continue;
+    const info = playerInfo(id); if (!info) continue;
+    const b = G.bots.get(id), x = b?.car ? b.car.x : a.cx ?? a.target?.x, z = b?.car ? b.car.z : a.cz ?? a.target?.z;
+    if (x == null) continue;
+    out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) });
+  }
+  return out;
+};
+social.onNavigate = (name, check) => { if (!check) { show('phone', false); document.body.classList.remove('show-friends'); } return life.navigateTo(name, check); };
 // game controllers: say hello, and A on the home screen starts a game
 addEventListener('gamepadconnected', (e) => toast(`🎮 ${/xbox|xinput/i.test(e.gamepad.id) ? 'Xbox controller' : /playstation|dualshock|dualsense|054c/i.test(e.gamepad.id) ? 'PlayStation controller' : 'Controller'} connected. Left stick moves, A jumps or boosts, Y gets in and out, Start opens the phone`, 4200));
 input.onPad = (k) => {

@@ -884,3 +884,7 @@ body.touch .lf-coach { top: calc(60px + env(safe-area-inset-top)); bottom: auto;
 body.touch .lf-coach p { font-size: 12.5px; }
 .coach-hl { outline: 3px solid #ffcc33 !important; outline-offset: 3px; animation: coachPulse 1.1s ease-in-out infinite; }
 @keyframes coachPulse { 50% { outline-color: rgba(255, 204, 51, .25); } }
+/* self-driving */
+#lfAuto.on { background: linear-gradient(135deg, #2f6fd8, #6b4bff); border-color: rgba(140, 180, 255, .8); box-shadow: 0 0 0 3px rgba(91, 140, 255, .35), var(--shadow); }
+body.self-driving .speedo { border-color: rgba(91, 140, 255, .8); box-shadow: var(--shadow), 0 0 30px rgba(91, 140, 255, .4); }
+body.self-driving .speedo::before { content: "🤖 Self-driving"; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; background: #2f6fd8; color: #fff; font: 700 11px var(--font); white-space: nowrap; }

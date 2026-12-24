@@ -933,3 +933,18 @@ body.touch .car-cams.rear-only { grid-template-columns: 240px; bottom: calc(190p
 .ph-cams figcaption { position: absolute; left: 6px; top: 5px; padding: 1px 7px; border-radius: 6px; background: rgba(10, 12, 16, .65); color: #fff; font: 700 11px var(--font); }
 .ph-cams figure::after { content: "● LIVE"; position: absolute; right: 6px; top: 5px; color: #ff4d4d; font: 800 10px var(--font); }
 #phone .ph-tabs { flex-wrap: wrap; }
+/* your car on its way */
+.summon-card { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(94vw, 420px); padding: 12px; border-radius: 16px; background: rgba(14, 17, 24, .9); color: #fff; border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 16px 44px rgba(0, 0, 0, .42); backdrop-filter: blur(8px); }
+.sm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+.sm-head b { display: block; font-size: 16px; }
+.sm-head span { display: block; font-size: 13px; opacity: .8; margin-top: 2px; }
+.sm-head .close { position: static; flex: none; }
+.sm-cams { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sm-cams figure { position: relative; margin: 0; border-radius: 9px; overflow: hidden; background: #0b0e14; }
+.sm-cams canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+.sm-cams figcaption { position: absolute; left: 6px; top: 5px; padding: 1px 7px; border-radius: 6px; background: rgba(10, 12, 16, .65); font: 700 11px var(--font); }
+.sm-cams figure::after { content: "● LIVE"; position: absolute; right: 6px; top: 5px; color: #ff4d4d; font: 800 10px var(--font); }
+.sm-bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .12); margin: 9px 0; overflow: hidden; }
+.sm-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5b8cff, #2ee59d); transition: width .3s; }
+.sm-acts { display: flex; justify-content: flex-end; }
+body.touch .summon-card { top: 64px; }

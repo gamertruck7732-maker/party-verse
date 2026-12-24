@@ -42,6 +42,12 @@ const UI = `
 <div id="tubeRide" class="tube-ride hidden"><div class="tr-roundel"><i></i><b id="trName"></b></div><p id="trLine"></p><small>Please mind the gap between the train and the platform.</small></div>
 <div id="carCams" class="car-cams hidden" aria-label="Car cameras"><figure data-cam="front"><figcaption>Front</figcaption></figure><figure data-cam="rear"><figcaption>Rear</figcaption></figure><figure data-cam="left"><figcaption>Left</figcaption></figure><figure data-cam="right"><figcaption>Right</figcaption></figure></div>
 <div id="rideAsk" class="ride-ask hidden" role="alertdialog" aria-live="assertive"><p id="rideAskText"></p><div><button class="btn primary" id="rideYes">Let them in</button><button class="btn" id="rideNo">No thanks</button></div></div>
+<div id="summonCard" class="summon-card hidden" role="dialog" aria-label="Your car is coming">
+  <div class="sm-head"><div><b id="smTitle">Your car is on its way</b><span id="smEta">Working out the route…</span></div><button class="close" id="smHide" aria-label="Hide">✕</button></div>
+  <div class="sm-cams"><figure><canvas data-cam="front" width="336" height="189"></canvas><figcaption>Front</figcaption></figure><figure><canvas data-cam="rear" width="336" height="189"></canvas><figcaption>Rear</figcaption></figure></div>
+  <div class="sm-bar"><i id="smBar"></i></div>
+  <div class="sm-acts"><button class="btn" id="smCancel">Stop the car</button></div>
+</div>
 <div id="rideChip" class="ride-chip hidden"></div><div id="basketChip" class="basket-chip hidden"></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
   <button class="close" data-close="placeModal" aria-label="Close">✕</button>
@@ -82,6 +88,7 @@ export class Life {
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
     $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near));
+    $('smHide').onclick = () => this.show('summonCard', false); $('smCancel').onclick = () => this.endSummon(false);
     $('rideYes').onclick = () => this.answerRide(true); $('rideNo').onclick = () => this.answerRide(false);
     $('lfNavX').onclick = () => { if (this.auto) this.toggleAuto(false); this.clearRoute(); };
     $('lfTowBtn').onclick = () => this.tow();
@@ -126,6 +133,7 @@ export class Life {
   stop() {
     if (!this.on) return;
     if (this.inside) this.goOut(true);
+    if (this.summon) this.endSummon(false); this.show('summonCard', false);
     if (this.riding) this.endRide(); for (const id of this.passengers.keys()) this.net.send({ t: 'car', k: 'out', to: id }); this.passengers.clear(); this.paintRideChip();
     this.world.extraViews = null; this.camMode = null; this.show('carCams', false); this.show('rideAsk', false);
     this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
@@ -328,7 +336,7 @@ export class Life {
     const BRAKE = { throttle: 0, steer: 0, brake: true, boost: false, up: false, down: false };
     // taking over: steer or brake (on the ground), or climb / dive (in the air)
     if (Math.abs(user.steer) > 0.35 || user.throttle < -0.3 || (!c.flying && user.brake && !user.up) || (c.flying && (user.down || (user.up && !ap.climbing)))) { this.toggleAuto(false); return user; }
-    if (this.onFoot) { this.autoOff(); return user; }
+    if (this.onFoot && !this.summoning) { this.autoOff(); return user; }
     const steerTo = (x, z) => { let w = Math.atan2(x - c.x, z - c.z) - c.ry; w = ((w % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; return w; };
 
     // charging in a bay: wait until there's enough for the rest of the trip, then carry on
@@ -367,7 +375,7 @@ export class Life {
 
     // battery check every couple of seconds: not enough to get there? stop at the nearest Supercharger first
     ap.check -= h;
-    if (ap.check <= 0 && this.dest && !ap.toCharger) {
+    if (ap.check <= 0 && this.dest && !ap.toCharger && !ap.noCharge) {
       ap.check = 2;
       const left = this.autoRemaining(T);
       if (this.battery < this.autoNeed(left + 400) && this.battery < 0.4) {   // drive on, then charge on the way
@@ -532,7 +540,8 @@ export class Life {
       if (this.inside) this.goOut(true);
       const p = this.parked; if (!p) return;
       // too far to walk back? your car pulls up on the street beside you
-      if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.fetched(true); Object.assign(p, this.parked); }
+      if (this.summon) { this.show('summonCard', true); return this.toast(`🚗 Your car is on its way: ${this.$('smEta').textContent}`, 2200); }
+      if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 16) return this.startSummon();
       this.onFoot = false; this.parked = null; this.level.extra = []; this.level.boxesAt = null;
       c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
       this.drive.camYaw = this.input.yaw;
@@ -573,8 +582,8 @@ export class Life {
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
     const P = this.pos(), c = this.drive.car;
     this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
-    const S = this.camView && this.parked ? this.parked : P;
-    this.level.stream(S.x, S.z, this.camView ? 3 : 1);
+    this.level.focus2 = this.summon ? { x: c.x, z: c.z } : this.camView && this.parked ? this.parked : null;
+    this.level.stream(P.x, P.z, this.level.focus2 ? 2 : 1);
     if (this.inside) { const I = this.inside; I.I.update(dt, { x: this.walker.x - I.ox, z: this.walker.z - I.oz }); for (const s of I.I.spots) if (s.wprop) { s.x = s.wprop.x - I.ox; s.z = s.wprop.z - I.oz; } }
     this.t = (this.t || 0) + dt;
     if (this.t > 0.25) { this.t = 0; this.slow(P); }
@@ -605,6 +614,7 @@ export class Life {
   // 4x a second: where am I, what's near, job stops
   slow(P) {
     this.sentryTick();
+    if (this.summon) this.paintSummon();
     const L = C.locate(P.x, P.z);
     this.$('lfStreet').textContent = L.park || L.street; this.$('lfArea').textContent = L.district;
     // things you can go into
@@ -1232,6 +1242,93 @@ export class Life {
     }
     this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, pitch, dist, dt);
   }
+  // ---------- summoning your car: it drives (or flies) itself to you ----------
+  summonTarget() {
+    const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
+    const a = { x: C.roadAt(ri) + C.LANE * Math.sign(w.x - C.roadAt(ri) || 1), z: w.z }, b = { x: w.x, z: C.roadAt(rj) + C.LANE * Math.sign(w.z - C.roadAt(rj) || 1) };
+    return [a, b].filter(q => !C.overWater(q.x, q.z)).sort((m, n) => Math.hypot(m.x - w.x, m.z - w.z) - Math.hypot(n.x - w.x, n.z - w.z))[0] || a;
+  }
+  summonPath(c, t) {
+    const nodes = Math.hypot(t.x - c.x, t.z - c.z) < 40 ? [] : C.route(c.x, c.z, t.x, t.z);
+    const pts = [[c.x, c.z], ...nodes, [t.x, t.z]], out = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) { const a = out[out.length - 1], b = pts[i], d = pts[i + 1]; if (Math.abs((b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0])) > 1) out.push(b); }
+    out.push(pts[pts.length - 1]); return out;
+  }
+  startSummon() {
+    const c = this.drive.car, t = this.summonTarget();
+    if (this.inside) this.goOut(true);
+    this.summon = { tgt: t, path: this.summonPath(c, t), pidx: 0, re: 2, ap: { final: { ...t, name: 'you' }, mode: null, check: 0, stuck: 0, used: [], noCharge: true }, dist0: 0, wasFlying: !!c.flying };
+    this.summon.dist0 = this.summonLeft();
+    this.level.extra = []; this.level.boxesAt = null;
+    this.$('smTitle').textContent = `Your ${CARS[c.type]?.name || 'car'} is on its way`;
+    this.show('summonCard', true); this.paintSummon();
+    this.toast(`📲 Summoning your car. It's ${fmtDist(this.summon.dist0)} away`, 2400); this.sfx.click?.();
+    // live cameras in the card: one camera per frame, drawn before the main view
+    const cvs = [...this.$('summonCard').querySelectorAll('canvas')]; let i = 0;
+    const tick = () => {
+      if (!this.summon) return;
+      if (!this.$('summonCard').classList.contains('hidden')) { const cv = cvs[i++ % cvs.length]; try { this.world.snapshotTo(this.carCam(cv.dataset.cam), cv); } catch {} }
+      this.world.beforeRender = tick;
+    };
+    this.world.beforeRender = tick;
+  }
+  summonLeft() {
+    const S = this.summon, c = this.drive.car, pts = S.path;
+    if (c.flying || S.ap.mode === 'air') return Math.hypot(S.tgt.x - c.x, S.tgt.z - c.z);
+    let L = 0, i = S.pidx; const a = pts[i]; if (!a) return 0;
+    L += Math.hypot(pts[Math.min(i + 1, pts.length - 1)][0] - c.x, pts[Math.min(i + 1, pts.length - 1)][1] - c.z);
+    for (let k = i + 1; k < pts.length - 1; k++) L += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+    return L;
+  }
+  // called every physics step while you're on foot and the car is coming
+  summonCtrl(h) {
+    const S = this.summon, c = this.drive.car, w = this.walker;
+    // you moved: meet you where you are now
+    S.re -= h;
+    if (S.re <= 0) { S.re = 2; const t = this.summonTarget(); if (Math.hypot(t.x - S.tgt.x, t.z - S.tgt.z) > 25) { S.tgt = t; S.ap.final = { ...t, name: 'you' }; S.path = this.summonPath(c, t); S.pidx = 0; } }
+    if (S.wasFlying && !c.flying) { S.path = this.summonPath(c, S.tgt); S.pidx = 0; }   // just landed: a fresh, short route
+    S.wasFlying = !!c.flying;
+    // progress along the route
+    const pts = S.path; let best = S.pidx, bd = Infinity;
+    for (let i = Math.max(0, S.pidx - 1); i < Math.min(pts.length - 1, S.pidx + 5); i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.z - az) * dz) / L)), d = Math.hypot(ax + dx * u - c.x, az + dz * u - c.z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    S.pidx = best;
+    if (bd > 30 && !c.flying) { S.path = this.summonPath(c, S.tgt); S.pidx = 0; }
+    // drive it with the self-driving brain, on its own route
+    const save = [this.path, this.pidx, this.dest, this.ap, this.auto];
+    this.path = S.path; this.pidx = S.pidx; this.dest = { x: S.tgt.x, z: S.tgt.z, name: 'you' }; this.ap = S.ap; this.auto = true; this.summoning = true;
+    let ctrl;
+    try { ctrl = this.autoCtrl({ throttle: 0, steer: 0, brake: false, boost: false, up: false, down: false }, h); }
+    finally { const still = this.auto; S.ap = this.ap || S.ap; [this.path, this.pidx, this.dest, this.ap, this.auto] = save; this.summoning = false; if (!still && this.summon && !S.done) S.gaveUp = true; }
+    const d = Math.hypot(S.tgt.x - c.x, S.tgt.z - c.z);
+    if (d < 14 && c.speed < 1.5 && !c.flying && c.y < 0.5) { this.endSummon(true); return { throttle: 0, steer: 0, brake: true, boost: false }; }
+    if (S.gaveUp && c.speed < 0.5) { this.endSummon(false, '🚗 Your car couldn\u2019t find a way through. It\u2019s parked where it stopped'); }
+    return ctrl || { throttle: 0, steer: 0, brake: true, boost: false };
+  }
+  paintSummon() {
+    const S = this.summon; if (!S) return;
+    const c = this.drive.car, left = this.summonLeft(), v = c.flying ? 38 : Math.max(10, c.speed * 0.7 + 6);
+    const secs = left / v, eta = secs < 50 ? `${Math.max(5, Math.round(secs / 5) * 5)} s` : `${Math.round(secs / 60)} min`;
+    this.$('smEta').textContent = `${c.flying ? '✈️ Flying' : '🤖 Driving'} at ${Math.round(c.speed * 2.237)} mph · ${fmtDist(left)} · arriving in about ${eta}`;
+    this.$('smBar').style.width = `${Math.round(100 * Math.max(0, Math.min(1, 1 - left / Math.max(1, S.dist0))))}%`;
+  }
+  endSummon(arrived, msg) {
+    const S = this.summon; if (!S) return; S.done = true;
+    const c = this.drive.car;
+    this.summon = null; this.world.beforeRender = null;
+    c.vx = c.vz = 0; c.speed = 0;
+    this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
+    this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
+    if (arrived) {
+      this.$('smTitle').textContent = 'Your car is here'; this.$('smEta').textContent = `${document.body.classList.contains('touch') ? 'Tap 🚗' : 'Press E'} to get in`; this.$('smBar').style.width = '100%';
+      this.toast(`🚗 Your car is here. ${document.body.classList.contains('touch') ? 'Tap 🚗' : 'Press E'} to get in`, 2800); this.sfx.coin?.();
+      setTimeout(() => { if (!this.summon) this.show('summonCard', false); }, 2600);
+    } else { this.show('summonCard', false); this.toast(msg || '🛑 Your car has stopped. Summon it again any time', 2600); }
+  }
+
   // ---------- riding in a friend's car ----------
   carLock() { return LS.get('pv-carlock', 'friends'); }       // 'friends' | 'ask' | 'locked'
   askRide(n) {
@@ -1321,7 +1418,7 @@ export class Life {
     const K = this.camObjs[which] || (this.camObjs[which] = new THREE.PerspectiveCamera(which === 'rear' ? 100 : 75, 16 / 9, 0.1, 900));
     const fx = Math.sin(src.ry), fz = Math.cos(src.ry), lx = fz, lz = -fx, y = Math.max(0, src.y || 0);
     const at = (f, l, h) => [src.x + fx * f + lx * l, y + h, src.z + fz * f + lz * l];
-    const P = { front: [at(0.5, 0, 1.6), at(30, 0, 1.2)], rear: [at(-2.7, 0, 1.0), at(-20, 0, 0.1)], left: [at(0.7, 1.2, 1.05), at(-22, 4, 0.8)], right: [at(0.7, -1.2, 1.05), at(-22, -4, 0.8)] }[which];
+    const P = { front: [at(2.55, 0, 0.95), at(30, 0, 0.8)], rear: [at(-2.7, 0, 1.0), at(-20, 0, 0.1)], left: [at(0.7, 1.2, 1.05), at(-22, 4, 0.8)], right: [at(0.7, -1.2, 1.05), at(-22, -4, 0.8)] }[which];
     K.position.set(...P[0]); K.lookAt(...P[1]);
     return K;
   }
@@ -1354,7 +1451,8 @@ export class Life {
     cam.lookAt(tx, 1, tz);
     const item = { at: new Date(), text, cam: which, img: null };
     this.sentry.unshift(item); if (this.sentry.length > 12) this.sentry.pop();
-    this.world.beforeRender = () => { this.world.beforeRender = null; try { item.img = this.world.snapshot(cam); } catch {} if (!this.$('phone').classList.contains('hidden')) this.paintCarPane(); };
+    const prev = this.world.beforeRender;
+    this.world.beforeRender = () => { this.world.beforeRender = prev; try { item.img = this.world.snapshot(cam); } catch {} if (!this.$('phone').classList.contains('hidden')) this.paintCarPane(); prev?.(); };
     if (this.parked && (this.onFoot || this.riding)) this.sentryNew++;
     this.toast(`🛡️ Sentry Mode: ${text}`, 2800); this.sfx.click?.();
   }

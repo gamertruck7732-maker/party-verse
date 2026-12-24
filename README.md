@@ -207,3 +207,4 @@ tools/
 - **Bag:** everything you buy goes in 📱 Bag. Eat or drink food for a run boost when you like; keep things like the kite, teddy and map.
 - **Watch your car from your phone:** 📱 Car → *Your car, live* shows all four cameras when you're away from it, however far.
 - **Self-driving charging:** at a Supercharger it now waits until the battery is 100% before setting off.
+- **Summon your car:** far from your car, pressing E (or 🚗) makes it drive itself to the street next to you (the Roadster flies when that's quicker). A pop-up shows its live front and rear cameras, its speed, the distance and the ETA, and it follows you if you move. Stop the car any time.

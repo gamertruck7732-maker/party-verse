@@ -998,7 +998,9 @@ function driveTick(h, t, act, inRound) {
     if (live) life.walkStep(h, act);
     const w = life.walker;
     me.body.pos.x = w.x; me.body.pos.y = w.y; me.body.pos.z = w.z; me.body.ry = w.ry; me.body.vel.x = w.vx; me.body.vel.z = w.vz;
-    c.vx = c.vz = 0; c.speed = 0; c.events.length = 0;
+    if (life.summon && live) { drive.stepLocal(life.summonCtrl(h), otherCars(net.id), h); life.carStep(c, h); }   // your car, driving itself to you
+    else { c.vx = c.vz = 0; c.speed = 0; }
+    c.events.length = 0;
     if (live) pickups(net.id, me.body);
     return driveBots(h, t, inRound);
   }

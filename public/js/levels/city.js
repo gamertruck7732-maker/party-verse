@@ -739,8 +739,10 @@ export class CityDrive extends Level {
       const k = ci * NCH + cj;
       const x0 = C.roadAt(ci * CH), x1 = C.roadAt(Math.min(N, ci * CH + CH)), z0 = C.roadAt(cj * CH), z1 = C.roadAt(Math.min(N, cj * CH + CH));
       const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1), d = Math.hypot(dx, dz);
-      if (d < R) { if (!this.chunks.has(k)) want.push([d, ci, cj, k]); }
-      else if (d > R + 160 && this.chunks.has(k)) this.drop(k);
+      // a second place to keep loaded (your car on its way to you, or watched from your phone)
+      const f2 = this.focus2, d2 = f2 ? Math.hypot(Math.max(x0 - f2.x, 0, f2.x - x1), Math.max(z0 - f2.z, 0, f2.z - z1)) : 1e9;
+      if (d < R || d2 < 200) { if (!this.chunks.has(k)) want.push([Math.min(d, d2 + 40), ci, cj, k]); }
+      else if (d > R + 160 && d2 > 360 && this.chunks.has(k)) this.drop(k);
     }
     want.sort((a, b) => a[0] - b[0]);
     let built = 0;

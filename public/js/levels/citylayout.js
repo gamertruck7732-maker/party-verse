@@ -114,6 +114,10 @@ export const LANDMARKS = [
   { id: 'postN', name: 'Post Office, Islington', cat: 'post', at: [70, 26] },
   { id: 'postW', name: 'Post Office, Kensington', cat: 'post', at: [20, 56] },
   { id: 'postS', name: 'Post Office, Brixton', cat: 'post', at: [52, 92] },
+  { id: 'busN', name: 'Bus Garage, Camden', cat: 'bus', at: [42, 30] },
+  { id: 'busS', name: 'Bus Garage, Peckham', cat: 'bus', at: [74, 92] },
+  { id: 'busW', name: 'Bus Garage, Fulham', cat: 'bus', at: [10, 70] },
+  { id: 'busE', name: 'Bus Garage, Bow', cat: 'bus', at: [100, 48] },
 ].map(L => { const [i, j] = landOff(...L.at); return { ...L, i, j }; });
 const LM = new Map();
 for (const L of LANDMARKS) { KIND[L.i * N + L.j] = K.LANDMARK; LM.set(L.i * N + L.j, L); }
@@ -261,6 +265,7 @@ export const SHOP_ITEMS = {
   toys: [['kite', 'Kite', 8, null], ['teddy', 'Teddy bear', 10, null], ['rccar', 'Remote-control car', 20, null]],
   icecream: [['cone', 'Ice cream cone', 4, 'run'], ['sundae', 'Sundae', 8, 'run']],
   arcade: [['tokens', 'Arcade tokens', 5, null]],
+  service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow']],   // when your battery runs out
 };
 
 // shops along a SHOPS block: 4 on the north side and 4 on the south, numbered along their street
@@ -317,6 +322,16 @@ export function homeOf(code, move = 0) {
   }
   return housesOf(...findKind(K.HOUSES, 40, 40))[0];
 }
+// districts you can live in (the ones with houses), and a house in the one you pick
+export const HOME_AREAS = DISTRICTS.map(([name, , , kind]) => { let n = 0; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (KIND[i * N + j] === K.HOUSES && districtAt(i, j)[0] === name) n++; return { name, kind, blocks: n }; }).filter(d => d.blocks > 0).sort((a, b) => a.name.localeCompare(b.name));
+export function homeIn(code, district, move = 0) {
+  const blocks = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (KIND[i * N + j] === K.HOUSES && districtAt(i, j)[0] === district) blocks.push([i, j]);
+  if (!blocks.length) return homeOf(code, move);
+  const R = rng(strHash(String(code || 'guest') + '|' + district) + move * 131);
+  const [i, j] = blocks[Math.floor(R() * blocks.length)], hs = housesOf(i, j);
+  return hs[Math.floor(R() * hs.length)];
+}
 function findKind(kind, i0, j0) { for (let r = 0; r < N; r++) for (let i = i0 - r; i <= i0 + r; i++) for (let j = j0 - r; j <= j0 + r; j++) if (kindAt(i, j) === kind) return [i, j]; return [0, 0]; }
 // where to stop the car outside a door: in the left-hand lane of the street it faces
 export function kerbOf(p) {
@@ -330,7 +345,7 @@ export function kerbOf(p) {
 export function landmarkPlace(L) {
   const x = blockAt(L.i), z = blockHi(L.j) - 1.2;
   const street = streetNameOf('ew', L.j + 1, L.i);
-  return { id: 'L' + L.id, kind: 'landmark', cat: L.cat, icon: { landmark: '🏛️', jobcentre: '💼', depot: '📦', taxi: '🚕', post: '✉️' }[L.cat] || '📍', name: L.name, label: { landmark: 'Landmark', jobcentre: 'Job Centre', depot: 'Parcel depot', taxi: 'Taxi rank', post: 'Post office' }[L.cat], x, z, ry: 0, side: 2, num: numberOn(x, false), street, district: districtAt(L.i, L.j)[0], address: `${street}, ${districtAt(L.i, L.j)[0]}`, lm: L.id };
+  return { id: 'L' + L.id, kind: 'landmark', cat: L.cat, icon: { landmark: '🏛️', jobcentre: '💼', depot: '📦', taxi: '🚕', post: '✉️', bus: '🚌' }[L.cat] || '📍', name: L.name, label: { landmark: 'Landmark', jobcentre: 'Job Centre', depot: 'Parcel depot', taxi: 'Taxi rank', post: 'Post office', bus: 'Bus garage' }[L.cat], x, z, ry: 0, side: 2, num: numberOn(x, false), street, district: districtAt(L.i, L.j)[0], address: `${street}, ${districtAt(L.i, L.j)[0]}`, lm: L.id };
 }
 export function chargerPlace(i, j) {
   const x = blockAt(i), z = blockAt(j), street = streetNameOf('ew', j + 1, i);
@@ -370,16 +385,30 @@ export function placesNear(x, z, cat = null, want = 8, maxR = 40) {
   for (const p of found) p.dist = Math.hypot(p.x - x, p.z - z);
   return found.sort((a, b) => a.dist - b.dist).slice(0, want);
 }
+
 export const LANDMARK_PLACES = LANDMARKS.map(landmarkPlace);
 export const PARK_PLACES = PARKS.map(p => parkPlace(p[0]));
 
 // ---------- jobs ----------
+// where: a kind of workplace landmark; shop: the nearest shop of that type (or Supercharger); foot: done on foot
 export const JOBS = {
   delivery: { id: 'delivery', icon: '📦', name: 'Delivery driver', where: 'depot', desc: 'Collect parcels at a Parcel Depot and drive them to customers\u2019 front doors.', stops: 4 },
   taxi: { id: 'taxi', icon: '🚕', name: 'Taxi driver', where: 'taxi', desc: 'Pick up passengers waiting at the kerb and drive them where they want to go.', stops: 3 },
-  postie: { id: 'postie', icon: '✉️', name: 'Postal worker', where: 'post', desc: 'Deliver letters on foot to houses near your Post Office.', stops: 5 },
+  postie: { id: 'postie', icon: '✉️', name: 'Postal worker', where: 'post', foot: true, desc: 'Deliver letters on foot to houses near your Post Office.', stops: 5 },
+  bus: { id: 'bus', icon: '🚌', name: 'Bus driver', where: 'bus', desc: 'Drive a route from the Bus Garage, stopping at each bus stop to pick people up.', stops: 6 },
+  pizza: { id: 'pizza', icon: '🍕', name: 'Pizza delivery', shop: 'pizza', desc: 'Collect hot pizzas from a pizzeria and get them to the door before they go cold.', stops: 3 },
+  barista: { id: 'barista', icon: '☕', name: 'Barista', shop: 'cafe', foot: true, desc: 'Make coffee at a café, then walk the orders round to the shops and offices nearby.', stops: 4 },
+  tour: { id: 'tour', icon: '📸', name: 'Tour guide', where: 'landmark', desc: 'Start at any sight and drive your tourists round three more of the city\u2019s landmarks.', stops: 3 },
+  tech: { id: 'tech', icon: '🔧', name: 'Supercharger engineer', shop: 'supercharger', desc: 'Drive between Superchargers and fix the stalls that have stopped working.', stops: 3 },
+  dogs: { id: 'dogs', icon: '🐕', name: 'Dog walker', where: 'park', foot: true, desc: 'Collect a dog from its owner, walk it to the park and bring it home again.', stops: 3 },
 };
-export const workplaceOf = (job, x, z) => LANDMARK_PLACES.filter(p => p.cat === JOBS[job]?.where).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+const near = (list, x, z) => list.filter(Boolean).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+export function workplaceOf(job, x, z) {
+  const J = JOBS[job]; if (!J) return null;
+  if (J.shop) return placesNear(x, z, J.shop, 1, 60)[0] || null;
+  if (J.where === 'park') return near(PARK_PLACES, x, z);
+  return near(LANDMARK_PLACES.filter(p => p.cat === J.where), x, z);
+}
 // a random house within r blocks of a point (server picks stops with Math.random)
 export function randomHouseNear(x, z, rMin, rMax, rand = Math.random) {
   const ci = cellOf(x), cj = cellOf(z);

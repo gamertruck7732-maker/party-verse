@@ -12,7 +12,7 @@ let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
-import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS } from '../public/js/levels/citylayout.js';
+import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS, placesNear, LANDMARK_PLACES, PARK_PLACES } from '../public/js/levels/citylayout.js';
 // games with server-placed pickups: where they can appear, how many at once, how close you must be
 const PICKUPS = {
   coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
@@ -696,10 +696,19 @@ wss.on('connection', (ws) => {
           const stop = (h, kind, label, icon, base, per) => { const k = kerbOf(h), d = Math.hypot(h.x - at.x, h.z - at.z); at = h; return { x: h.x, z: h.z, kx: k.x, kz: k.z, side: h.side, kind, label, icon, address: h.address, district: h.district, pay: kind === 'pickup' ? 0 : Math.round(base + d / per) }; };
           if (J.id === 'delivery') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 3, 16); if (h) stops.push(stop(h, 'drop', `Parcel for ${h.address}`, '📦', 16, 110)); }
           else if (J.id === 'postie') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 1, 4); if (h) stops.push(stop(h, 'drop', `Letters for ${h.address}`, '✉️', 12, 45)); }
-          else for (let n = 0; n < J.stops; n++) {
+          else if (J.id === 'taxi') for (let n = 0; n < J.stops; n++) {
             const a = randomShopNear(at.x, at.z, 2, 9); if (!a) continue; const who = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Zara'][Math.floor(Math.random() * 10)];
             stops.push(stop(a, 'pickup', `Pick up ${who} outside ${a.name}`, '🙋', 0, 1));
             const b = randomShopNear(a.x, a.z, 8, 26); if (b) stops.push(stop(b, 'drop', `Drop ${who} at ${b.name}`, '🚕', 18, 85));
+          }
+          else if (J.id === 'bus') for (let n = 0; n < J.stops; n++) { const s2 = randomShopNear(at.x, at.z, 3, 7); if (s2) stops.push(stop(s2, 'drop', `Bus stop outside ${s2.name}`, '🚏', 10, 100)); }
+          else if (J.id === 'pizza') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(wp.x, wp.z, 2, 9); if (h) stops.push(stop(h, 'drop', `Pizza for ${h.address}`, '🍕', 14, 90)); }
+          else if (J.id === 'barista') for (let n = 0, t = 0; n < J.stops && t < 30; t++) { const s2 = randomShopNear(wp.x, wp.z, 1, 3); if (s2 && s2.id !== wp.id && !stops.some(q => q.label.endsWith(s2.name))) { stops.push(stop(s2, 'drop', `Coffee order for ${s2.name}`, '☕', 10, 40)); at = { x: wp.x, z: wp.z }; n++; } }
+          else if (J.id === 'tour') { const sights = LANDMARK_PLACES.filter(p => p.cat === 'landmark' && p.id !== wp.id).sort(() => Math.random() - 0.5); for (const s2 of sights.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Show your tourists ${s2.name}`, '📸', 22, 120)); }
+          else if (J.id === 'tech') { const cs = placesNear(wp.x, wp.z, 'supercharger', 7, 40).slice(1).sort(() => Math.random() - 0.5); for (const s2 of cs.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Fix the stalls at ${s2.name}`, '🔧', 20, 110)); }
+          else if (J.id === 'dogs') {
+            const h = randomHouseNear(wp.x, wp.z, 1, 4), dog = ['Biscuit', 'Pepper', 'Luna', 'Max', 'Bramble', 'Rocket', 'Daisy', 'Teddy'][Math.floor(Math.random() * 8)];
+            if (h) { stops.push(stop(h, 'pickup', `Collect ${dog} from ${h.address}`, '🐕', 0, 1)); stops.push(stop(wp, 'drop', `Walk ${dog} to ${wp.name}`, '🌳', 16, 40)); stops.push(stop(h, 'drop', `Take ${dog} home to ${h.address}`, '🏠', 14, 40)); }
           }
           if (!stops.length) return sendMe({ t: 'jobState', err: 'No work right now. Try again in a moment' });
           p.shift = { job: J.id, stops, i: 0, earned: 0, at: now(), from: [st[0], st[2]] };
@@ -708,7 +717,7 @@ wss.on('connection', (ws) => {
         if (m.a === 'arrive') {
           const s = p.shift; if (!s) return;
           const cur = s.stops[s.i]; if (!cur || !near(cur, 16)) return;
-          if (s.job === 'postie' && (st[4] & 64)) return sendMe({ t: 'jobState', err: 'Postal workers deliver on foot. Get out of the car (E)', active: true, job: s.job, stops: s.stops, i: s.i, earned: s.earned });
+          if (JOBS[s.job].foot && (st[4] & 64)) return sendMe({ t: 'jobState', err: `${JOBS[s.job].name}s work on foot. Get out of the car (E)`, active: true, job: s.job, stops: s.stops, i: s.i, earned: s.earned });
           const far = Math.hypot(cur.x - s.from[0], cur.z - s.from[1]);
           if (now() - s.at < far / 48 * 1000) return;                                       // faster than any car could get there
           s.i++; s.at = now(); s.from = [st[0], st[2]]; s.earned += cur.pay;
@@ -718,7 +727,7 @@ wss.on('connection', (ws) => {
             const earned = s.earned; p.shift = null;
             return sendMe({ t: 'jobState', active: false, done: true, earned, paid: cur.pay + bonus, label: 'with the shift bonus' });
           }
-          return sendMe(state({ paid: cur.pay, label: cur.pay ? cur.label.replace(/^(Parcel|Letters) for /, 'Delivered to ').replace(/^Drop /, 'Dropped off ') : '' }));
+          return sendMe(state({ paid: cur.pay, label: cur.pay ? cur.label.replace(/^(Parcel|Letters|Pizza) for /, 'Delivered to ').replace(/^Drop /, 'Dropped off ').replace(/^Coffee order for /, 'Coffee for ').replace(/^Show your tourists /, 'Tour of ') : '' }));
         }
         break;
       }
@@ -728,11 +737,11 @@ wss.on('connection', (ws) => {
         if (!it) return;
         const [id, name, price, fx] = it;
         if (p.user) {
-          if (p.user.coins < price) return sendMe({ t: 'spent', err: `Not enough coins: ${name} costs ${price} 🪙` });
+          if (p.user.coins < price) return sendMe({ t: 'spent', err: id === 'tow' ? `The tow costs ${price} 🪙 and you don't have enough. Crawl to a Supercharger, or do a shift on foot to earn some` : `Not enough coins: ${name} costs ${price} 🪙` });
           p.user.coins -= price; acct.save(p.user);
           sendMe({ t: 'spent', item: id, name, fx, price, profile: acct.publicProfile(p.user) });
         } else {
-          if ((p.pending || 0) < price) return sendMe({ t: 'spent', err: `Not enough coins: ${name} costs ${price} 🪙. Do a shift to earn some` });
+          if ((p.pending || 0) < price) return sendMe({ t: 'spent', err: id === 'tow' ? `The tow costs ${price} 🪙 and you don't have enough. Crawl to a Supercharger, or do a shift on foot to earn some` : `Not enough coins: ${name} costs ${price} 🪙. Do a shift to earn some` });
           p.pending -= price;
           sendMe({ t: 'spent', item: id, name, fx, price, pending: p.pending });
         }

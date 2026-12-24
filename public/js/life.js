@@ -17,6 +17,7 @@ const UI = `
   <div class="lf-where"><b id="lfStreet">…</b><span id="lfArea"></span><div class="lf-batt" id="lfBatt" title="Your car's battery"><i><b id="lfBattBar"></b></i><span id="lfBattTxt"></span></div></div>
   <div class="lf-nav hidden" id="lfNav"><i id="lfArrow">⬆</i><div><b id="lfDist"></b><span id="lfStep"></span><small id="lfEta"></small></div><button id="lfNavX" aria-label="End route">✕</button></div>
   <div class="lf-job hidden" id="lfJob"></div>
+  <div class="lf-tow hidden" id="lfTow"><span>🪫 <b>Out of battery.</b> Get towed to the nearest Supercharger?</span><button id="lfTowBtn" class="btn small primary">🚚 Tow me · 5 🪙</button><button id="lfTowX" class="btn small" aria-label="No thanks">✕</button></div>
   <div class="lf-prompt hidden" id="lfPrompt"><span id="lfPromptText"></span><button id="lfPromptBtn" class="btn small primary">Go in</button></div>
   <div class="lf-btns"><button id="lfPhone" class="tbtn small" aria-label="Phone: maps, jobs, home" title="Phone (M)">📱</button><button id="lfDoor" class="tbtn small" aria-label="Get out of the car" title="Get in or out (E)">🚪</button></div>
 </div>
@@ -54,19 +55,21 @@ export class Life {
     Object.assign(this, { world, $, show, toast, sfx, net, input, me, drive, getCode, coins, openAvatar, onAccount });
     document.body.insertAdjacentHTML('beforeend', UI);
     this.on = false; this.onFoot = false; this.walker = { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, ry: 0, onGround: true };
-    this.battery = LS.get('pv-battery', 0.9); this.job = LS.get('pv-job', null); this.moves = LS.get('pv-home-move', 0);
+    this.battery = LS.get('pv-battery', 0.9); this.job = LS.get('pv-job', null); this.moves = LS.get('pv-home-move', 0); this.area = LS.get('pv-home-area', null);
     this.buffs = LS.get('pv-buffs', {}); this.visited = new Set(LS.get('pv-visited', []));
     this.voice = LS.get('pv-nav-voice', true); this.mapZoom = 1;
     this.path = null; this.dest = null; this.shift = null; this.warned = 1;
     this.bind();
   }
-  get home() { return C.homeOf(this.getCode() || 'guest', this.moves); }
+  get home() { const a = this.area; return a ? C.homeIn(this.getCode() || 'guest', a.district, a.n) : C.homeOf(this.getCode() || 'guest', this.moves); }
   bind() {
     const $ = this.$;
     $('lfPhone').onclick = () => this.openPhone();
     $('lfDoor').onclick = () => this.action(true);
     $('lfPromptBtn').onclick = () => this.near && this.enter(this.near);
     $('lfNavX').onclick = () => this.clearRoute();
+    $('lfTowBtn').onclick = () => this.tow();
+    $('lfTowX').onclick = () => { this.towDismissed = true; this.show('lfTow', false); };
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.onclick = () => this.tab(b.dataset.tab));
     $('navQ').addEventListener('input', () => this.search($('navQ').value));
     $('navQ').addEventListener('keydown', (e) => e.stopPropagation());
@@ -219,6 +222,7 @@ export class Life {
     this.t = (this.t || 0) + dt;
     if (this.t > 0.25) { this.t = 0; this.slow(P); }
     this.guide(P);
+    this.stepDog(dt);
     // HUD
     const pct = Math.round(this.battery * 100);
     this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
@@ -235,6 +239,9 @@ export class Life {
       if (this.battery < 0.12 && !this.dest) this.chip('supercharger', true);
     }
     if (this.battery > this.warned + 0.1) this.warned = Math.min(1, this.battery);
+    const flat = this.battery <= 0.005 && !c.charging;
+    if (!flat) this.towDismissed = false;
+    this.show('lfTow', flat && !this.towDismissed);
     if (Math.random() < dt * 0.2) LS.set('pv-battery', this.battery);
   }
   // 4x a second: where am I, what's near, job stops
@@ -257,9 +264,9 @@ export class Life {
     const s = this.shift;
     if (s && s.stops[s.i]) {
       const st = s.stops[s.i], d = Math.min(Math.hypot(st.x - P.x, st.z - P.z), Math.hypot(st.kx - P.x, st.kz - P.z));
-      const ok = this.shift.job === 'postie' ? this.onFoot : (this.onFoot || c.speed < 2.5);
+      const foot = C.JOBS[this.shift.job]?.foot, ok = foot ? this.onFoot : (this.onFoot || c.speed < 2.5);
       if (d < 12 && ok && (!this.arriveAt || performance.now() - this.arriveAt > 1200)) { this.arriveAt = performance.now(); this.net.send({ t: 'job', a: 'arrive' }); }
-      else if (d < 12 && !ok && this.shift.job === 'postie' && (!this.hint || performance.now() - this.hint > 6000)) { this.hint = performance.now(); this.toast('✉️ Get out (E) and walk the letter to the door', 2600); }
+      else if (d < 12 && !ok && foot && (!this.hint || performance.now() - this.hint > 6000)) { this.hint = performance.now(); this.toast(`${C.JOBS[this.shift.job].icon} This job is on foot: get out (E) and walk to the door`, 2600); }
     }
     this.paintJob(P);
     // first visit to a sight
@@ -277,11 +284,10 @@ export class Life {
     } else if (p.cat === 'clothes') html += `<p class="hint">Racks of jackets, trainers and hats. Everything here goes on your avatar.</p><div class="pl-acts"><button class="btn primary" data-a="avatar">👕 Browse the clothes</button></div>`;
     else if (p.cat === 'cardealer') html += `<p class="hint">Pick a car and drive it away. Test drives are free.</p><div class="pl-cars">${CARS.map((k, i) => `<button class="btn${i === this.drive.type ? ' primary' : ''}" data-car="${i}"><b>${esc(k.name)}</b><small>${Math.round(k.top / 1.609)} mph${k.flies ? ' · flies' : ''}</small></button>`).join('')}</div>`;
     else if (p.cat === 'jobcentre') html += `<p class="hint">Find work in the city. Every shift pays coins.</p>${this.jobsHTML()}`;
-    else if (p.kind === 'landmark' && ['depot', 'taxi', 'post'].includes(p.cat)) {
-      const J = Object.values(C.JOBS).find(j => j.where === p.cat);
-      html += this.job === J.id ? (this.shift ? `<p class="hint">You're on shift. ${this.shift.stops.length - this.shift.i} to go.</p><div class="pl-acts"><button class="btn" data-a="quit">End shift early</button></div>` : `<p class="hint">Ready for work, ${esc(J.name.toLowerCase())}?</p><div class="pl-acts"><button class="btn primary" data-a="startShift">${J.icon} Start my shift</button></div>`)
-        : `<p class="hint">Staff only. To work here, become a ${esc(J.name.toLowerCase())} at the Job Centre or in 📱 Jobs.</p><div class="pl-acts"><button class="btn primary" data-apply="${J.id}">${J.icon} Apply now</button></div>`;
-    } else if (p.kind === 'landmark') html += `<p class="hint">${esc(LANDMARK_INFO[p.lm] || 'One of the sights of the city.')}</p><div class="pl-acts"><button class="btn primary" data-a="photo">📸 Take a photo</button></div>`;
+    else if (p.kind === 'landmark' && ['depot', 'taxi', 'post', 'bus'].includes(p.cat)) html += this.shiftHTML(Object.values(C.JOBS).find(j => j.where === p.cat), true);
+    else if (p.kind === 'landmark') html += `<p class="hint">${esc(LANDMARK_INFO[p.lm] || 'One of the sights of the city.')}</p><div class="pl-acts"><button class="btn primary" data-a="photo">📸 Take a photo</button></div>`;
+    const shopJob = Object.values(C.JOBS).find(j => j.shop && j.shop === p.cat) || (p.cat === 'landmark' && this.job === 'tour' ? C.JOBS.tour : null);
+    if (shopJob && (this.job === shopJob.id || p.kind === 'shop')) html += this.shiftHTML(shopJob, false);
     if (items) html += `<div class="pl-items">${items.map(([id, name, price, fx]) => `<button class="pl-item" data-buy="${id}"><span>${esc(name)}${fx === 'run' ? '<small>Run faster for 3 min</small>' : fx === 'fit' ? '<small>Run faster for 10 min</small>' : ''}</span><b>${price} 🪙</b></button>`).join('')}</div><p class="pl-wallet">You have ${this.coins()} 🪙</p>`;
     if (p.cat === 'arcade' || p.cat === 'cinema') html += `<p class="hint">Fancy a party game? It takes you out of the city and into a Party Show.</p><div class="pl-acts"><button class="btn" data-a="party">🏆 Play the Party Show</button></div>`;
     body.innerHTML = html; this.place = p;
@@ -301,15 +307,46 @@ export class Life {
     else if (a === 'quit') { this.net.send({ t: 'job', a: 'quit' }); this.show('placeModal', false); }
     else if (a === 'party') { this.show('placeModal', false); this.onAccount?.({ party: true }); }
   }
+  // moving house: choose the area, then you get a house there
   moveHouse() {
-    this.moves = (this.moves || 0) + 1; LS.set('pv-home-move', this.moves);
+    const cur = this.home.district, KIND = { houses: 'Quiet streets of terraced houses', mixed: 'Houses, flats and offices', shops: 'Busy streets with shops', towers: 'Right in the city' };
+    const body = this.$('placeBody');
+    body.innerHTML = `<div class="pl-head"><span class="pl-ico">🚚</span><div><h2>Where do you want to live?</h2><p>You live in ${esc(cur)} now. Pick an area and we'll find you a house there.</p></div></div>
+      <div class="areas">${C.HOME_AREAS.map(a => `<button class="area${a.name === cur ? ' cur' : ''}" data-area="${esc(a.name)}"><b>${esc(a.name)}</b><small>${a.name === cur ? 'You live here' : KIND[a.kind] || ''}</small></button>`).join('')}</div>
+      <div class="pl-acts"><button class="btn" data-area="*">🎲 Surprise me</button></div>`;
+    body.querySelectorAll('[data-area]').forEach(b => b.onclick = () => this.moveTo(b.dataset.area === '*' ? C.HOME_AREAS[Math.floor(Math.random() * C.HOME_AREAS.length)].name : b.dataset.area));
+    this.show('phone', false); this.show('placeModal', true);
+  }
+  moveTo(district) {
+    // a different house each time you pick the same area
+    const counts = LS.get('pv-home-n', {}), n = counts[district] = (counts[district] ?? -1) + 1; LS.set('pv-home-n', counts);
+    this.area = { district, n }; LS.set('pv-home-area', this.area);
     const h = this.home; this.level.setHome(h);
-    this.show('placeModal', false);
-    this.toast(`🚚 You moved to ${h.address}, ${h.district}`, 3600);
+    this.show('placeModal', false); this.sfx.win?.();
+    this.toast(`🚚 Welcome to ${h.district}! Your new address is ${h.address}`, 4200);
     this.setDest({ ...h, icon: '🏠', name: 'Your new home' });
   }
+  // the tow truck: pay 5 coins (checked by the server), then you're dropped in a Supercharger bay
+  tow() {
+    if (this.towing) return;
+    this.towing = true; setTimeout(() => { this.towing = false; }, 3000);
+    this.net.send({ t: 'spend', cat: 'service', item: 'tow' });
+  }
+  towed() {
+    const P = this.pos(), ch = C.placesNear(P.x, P.z, 'supercharger', 1, 60)[0];
+    if (!ch) return this.toast('No Supercharger found nearby', 2400);
+    if (this.onFoot) { this.onFoot = false; this.parked = null; this.level.extra = []; document.body.classList.remove('on-foot'); this.paintDoor(); }
+    const stalls = C.stallsOf(ch.i, ch.j), st = stalls[Math.floor(Math.random() * stalls.length)], c = this.drive.car;
+    c.x = st.x; c.z = st.z; c.y = 0; c.vx = c.vz = c.vy = 0; c.speed = 0; c.flying = false; c.ry = st.ry + Math.PI;
+    this.drive.camYaw = c.ry + Math.PI; this.drive.paintFly();
+    this.level.boxesAt = null; this.level.stream(c.x, c.z, 8);
+    this.show('lfTow', false);
+    if (this.dest) this.reroute();
+    this.toast(`🚚 Towed to ${ch.name}. Stay parked here while it charges`, 4200);
+  }
   onSpent(m) {
-    if (m.err) return this.toast(m.err, 2200);
+    if (m.err) { this.towing = false; return this.toast(m.err, 3000); }
+    if (m.fx === 'tow') { this.onAccount?.(m); this.sfx.coin?.(); return this.towed(); }
     this.onAccount?.(m);
     const now = Date.now();
     if (m.fx === 'run') { this.buffs.run = now + 3 * 60e3; this.toast(`😋 ${m.name}. You feel full of energy: run faster for 3 minutes`, 3000); }
@@ -320,6 +357,11 @@ export class Life {
   }
 
   // ---------- jobs ----------
+  shiftHTML(J, staffOnly) {
+    if (this.job === J.id) return this.shift ? `<p class="hint">You're on shift as a ${esc(J.name.toLowerCase())}. ${this.shift.stops.length - this.shift.i} to go.</p><div class="pl-acts"><button class="btn" data-a="quit">End shift early</button></div>`
+      : `<p class="hint">Ready for work, ${esc(J.name.toLowerCase())}?</p><div class="pl-acts"><button class="btn primary" data-a="startShift">${J.icon} Start my shift</button></div>`;
+    return `<p class="hint">${staffOnly ? 'Staff only. ' : ''}${esc(J.name)}s work here. ${esc(J.desc)}</p><div class="pl-acts"><button class="btn${staffOnly ? ' primary' : ''}" data-apply="${J.id}">${J.icon} Become a ${esc(J.name.toLowerCase())}</button></div>`;
+  }
   jobsHTML() {
     return `<div class="jobs">${Object.values(C.JOBS).map(J => `<div class="job${this.job === J.id ? ' mine' : ''}"><span class="ji">${J.icon}</span><div><b>${J.name}</b><p>${J.desc}</p></div>${this.job === J.id ? '<em>Your job</em>' : `<button class="btn small" data-apply="${J.id}">Apply</button>`}</div>`).join('')}</div>`;
   }
@@ -336,12 +378,12 @@ export class Life {
     if (J) {
       const wp = C.workplaceOf(J.id, P.x, P.z);
       html += `<div class="pj-mine"><span class="ji">${J.icon}</span><div><b>You're a ${esc(J.name.toLowerCase())}</b><p>${this.shift ? `On shift: stop ${this.shift.i + 1} of ${this.shift.stops.length}. Earned ${this.shift.earned} 🪙 so far.` : `Your workplace: ${esc(wp.name)}, ${esc(wp.district)} (${fmtDist(Math.hypot(wp.x - P.x, wp.z - P.z))}).`}</p></div></div>
-        <div class="pl-acts">${this.shift ? '<button class="btn" data-j="quit">End shift</button>' : `<button class="btn primary" data-j="go">🧭 Go to work</button>`}</div>`;
+        <div class="pl-acts">${this.shift ? '<button class="btn" data-j="quit">End shift</button>' : Math.min(Math.hypot(wp.x - P.x, wp.z - P.z), Math.hypot(C.kerbOf(wp).x - P.x, C.kerbOf(wp).z - P.z)) < 30 ? `<button class="btn primary" data-j="start">${J.icon} Start my shift</button>` : `<button class="btn primary" data-j="go">🧭 Go to work</button>`}</div>`;
     }
     html += `<h3 class="ph-h">${J ? 'Change job' : 'Choose a job'}</h3>${this.jobsHTML()}<p class="hint">Shifts pay coins for every stop, with a bonus at the end. You can also apply at the Job Centre in Soho.</p>`;
     const el = this.$('jobPane'); el.innerHTML = html;
     el.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { this.apply(b.dataset.apply); this.paintJobPane(); });
-    el.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { if (b.dataset.j === 'go') { this.setDest(C.workplaceOf(J.id, P.x, P.z)); this.show('phone', false); } else { this.net.send({ t: 'job', a: 'quit' }); } });
+    el.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { const a = b.dataset.j; if (a === 'go') { this.setDest(C.workplaceOf(J.id, P.x, P.z)); this.show('phone', false); } else if (a === 'start') { this.net.send({ t: 'job', a: 'start', job: J.id }); this.show('phone', false); } else this.net.send({ t: 'job', a: 'quit' }); });
   }
   onJob(m) {
     if (m.err) { this.toast(m.err, 3000); return; }
@@ -352,8 +394,9 @@ export class Life {
       const st = this.shift.stops[this.shift.i];
       this.setDest({ x: st.x, z: st.z, side: st.side, name: st.label, icon: st.icon, address: st.address, district: st.district, job: true });
       if (this.shift.i === 0 && !m.paid) this.toast(`${C.JOBS[this.shift.job].icon} Shift started: ${st.label}`, 3600);
-      this.passenger(st.kind === 'pickup' ? st : null);
-    } else this.passenger(null);
+      this.passenger(st.kind === 'pickup' && this.shift.job === 'taxi' ? st : null);
+      this.dog(this.shift.job === 'dogs' && this.shift.i >= 1);
+    } else { this.passenger(null); this.dog(false); }
     if (!this.$('phone').classList.contains('hidden')) this.paintJobPane();
   }
   paintJob(P) {
@@ -375,6 +418,28 @@ export class Life {
     g.position.set(st.x, 0.15, st.z); this.level.add(g); this.pax = g;
   }
 
+  dog(on) {
+    if (!on) { if (this.dogMesh) { this.dogMesh.removeFromParent(); this.dogMesh = null; } return; }
+    if (this.dogMesh) return;
+    const g = new THREE.Group(), fur = new THREE.MeshStandardMaterial({ color: ['#b07a45', '#2a2420', '#e8dcc6', '#8a8a8a'][Math.floor(Math.random() * 4)], roughness: 0.9 });
+    const box = (w, h, d, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), fur); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    box(0.32, 0.3, 0.7, 0, 0.42, 0); box(0.26, 0.26, 0.3, 0, 0.62, 0.42); box(0.1, 0.12, 0.08, -0.08, 0.8, 0.4); box(0.1, 0.12, 0.08, 0.08, 0.8, 0.4);
+    g.legs = [[-0.1, 0.25], [0.1, 0.25], [-0.1, -0.25], [0.1, -0.25]].map(([x, z]) => box(0.08, 0.28, 0.08, x, 0.14, z));
+    g.tail = box(0.06, 0.06, 0.28, 0, 0.55, -0.45);
+    const w = this.walker; g.position.set(w.x - 1, w.y, w.z - 1); this.level.add(g); this.dogMesh = g;
+  }
+  stepDog(dt) {
+    const g = this.dogMesh; if (!g) return;
+    const P = this.onFoot ? this.walker : { x: this.drive.car.x, y: 0.6, z: this.drive.car.z };
+    const ry = this.onFoot ? this.walker.ry : this.drive.car.ry, tx = P.x - Math.sin(ry) * 1.2 + Math.cos(ry) * 0.7, tz = P.z - Math.cos(ry) * 1.2 - Math.sin(ry) * 0.7;
+    const dx = tx - g.position.x, dz = tz - g.position.z, d = Math.hypot(dx, dz);
+    if (d > 25) g.position.set(tx, P.y, tz);
+    else if (d > 0.2) { const s = Math.min(d, dt * Math.max(2, d * 3)); g.position.x += dx / d * s; g.position.z += dz / d * s; g.rotation.y = Math.atan2(dx, dz); }
+    g.position.y += ((P.y ?? 0.15) - g.position.y) * Math.min(1, dt * 8);
+    const t = performance.now() / 120, mv = d > 0.3 ? 1 : 0;
+    g.legs.forEach((l, i) => { l.rotation.x = Math.sin(t + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.6 * mv; });
+    g.tail.rotation.y = Math.sin(t * 1.6) * 0.6;
+  }
   // ---------- home ----------
   paintHomePane() {
     const h = this.home, P = this.pos();
@@ -382,7 +447,7 @@ export class Life {
       <div class="pl-acts"><button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
       <p class="hint">Park outside your front door to charge from your home charger. Your home is picked from your friend code, so it's the same on every device and friends can visit.</p>
       <h3 class="ph-h">Sights visited</h3><p class="hint">${this.visited.size} of 10. ${this.visited.size < 10 ? 'Tap 🏛️ Sights in Maps to find the rest.' : 'You\u2019ve seen them all!'}</p>`;
-    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'share') this.placeAction('share'); else { this.moveHouse(); this.show('phone', false); } });
+    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'share') this.placeAction('share'); else this.moveHouse(); });
   }
 
   // ---------- phone ----------
@@ -549,7 +614,7 @@ export class Life {
     if (arrive) {
       const d = this.dest;
       if (!d.job) { this.say(`You have arrived at ${d.name}.`); this.toast(`🏁 You've arrived at ${d.name}`, 2400); this.clearRoute(); }
-      else { $('lfDist').textContent = 'Here'; $('lfStep').textContent = this.shift?.job === 'postie' ? 'Walk to the front door' : this.onFoot ? 'Walk to the door' : 'Stop here'; }
+      else { $('lfDist').textContent = 'Here'; $('lfStep').textContent = C.JOBS[this.shift?.job]?.foot ? 'Walk to the door' : this.onFoot ? 'Walk to the door' : 'Stop here'; }
       return;
     }
     let step, arrow;

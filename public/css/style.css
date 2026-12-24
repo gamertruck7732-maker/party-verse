@@ -847,3 +847,12 @@ body:not(.on-foot) .lf-prompt .btn::after { content: ""; }
 body.touch .lf-batt { margin-top: 3px; font-size: 11px; } body.touch .lf-batt i { width: 28px; height: 12px; }
 .ph-batt { font-size: 13px; color: var(--ink-2); margin: 0 48px 8px 2px; }
 body.touch .lf-btns { top: calc(140px + env(safe-area-inset-top)); } body.touch .lf-job, body.touch .lf-nav.hidden ~ .lf-job { top: calc(196px + env(safe-area-inset-top)); }
+/* out of battery: the tow offer */
+.lf-tow { left: 50%; transform: translateX(-50%); bottom: calc(176px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 16px; background: rgba(60, 18, 26, .92); border: 1px solid rgba(255, 84, 112, .55); box-shadow: var(--shadow); font-size: 14px; max-width: min(94vw, 560px); }
+.lf-tow b { color: #ff8a9c; }
+body.touch .lf-tow { bottom: auto; top: calc(110px + env(safe-area-inset-top)); left: auto; right: calc(150px + env(safe-area-inset-right)); transform: none; max-width: 52vw; flex-wrap: wrap; font-size: 13px; }
+.areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; margin-top: 12px; max-height: 50vh; overflow: auto; }
+.area { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hair); background: rgba(255, 255, 255, .03); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.area:hover { border-color: rgba(var(--tint), .6); }
+.area.cur { border-color: rgba(54, 227, 161, .6); }
+.area b { font-size: 14px; } .area small { font-size: 11px; color: var(--ink-2); line-height: 1.3; }

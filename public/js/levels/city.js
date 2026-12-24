@@ -596,6 +596,10 @@ function buildLandmarks(level) {
       default: {
         if (L.cat === 'depot') { bx(ix0, iz0, ix1, iz1 - 14, SLAB + 11, 'concrete', SLAB, 'gravel'); sign('PARCEL DEPOT', cx, SLAB + 8.5, iz1 - 13.95, 16, '#ffffff', '#4a2c8f'); for (let n = 0; n < 4; n++) B.box('white', ix0 + 6 + n * 9, SLAB, iz1 - 8, 2.2, 2.6, 5.5); }
         else if (L.cat === 'taxi') { B.box('steel', cx, SLAB + 3.8, iz1 - 6, ix1 - ix0, 0.25, 8); for (const x of [ix0 + 1, cx, ix1 - 1]) B.box('steel', x, SLAB, iz1 - 6, 0.25, 3.8, 0.25); sign('TAXIS', cx, SLAB + 4.6, iz1 - 1.9, 8, '#111111', '#ffcc00'); bx(ix0, iz0, ix1, iz0 + 20, SLAB + 14, 'brickStock'); for (let n = 0; n < 4; n++) parkedCar(B, ix0 + 6 + n * 9, iz1 - 6, Math.PI / 2, col('#121314'), boxes); }
+        else if (L.cat === 'bus') {
+          bx(ix0, iz0, ix1, iz0 + 22, SLAB + 12, 'brickRed', SLAB, 'slate'); sign('BUS GARAGE', cx, SLAB + 9, iz0 + 22.05, 14, '#ffffff', '#c8102e');
+          for (let n = 0; n < 3; n++) { const bus = busMesh(); bus.position.set(ix0 + 8 + n * 14, 0.15, iz1 - 8); bus.traverse(o => { if (o.isMesh) o.castShadow = true; }); extra.add(bus); boxes.push({ x: ix0 + 8 + n * 14, z: iz1 - 8, hx: 1.3, hz: 5.4, top: 4.4 }); }
+        }
         else if (L.cat === 'post') { bx(ix0, iz0, ix1, iz1 - 6, SLAB + 13, 'brickRed', SLAB, 'slate'); sign('POST OFFICE', cx, SLAB + 5, iz1 - 5.95, 13, '#ffffff', '#c8102e'); B.get('red').geo(CYL, mat(cx + 6, SLAB + 0.75, iz1 - 2, 0.3, 1.5, 0.3)); }
       }
     }

@@ -694,7 +694,7 @@ export class Life {
     this.$('placeBody').innerHTML = `<div class="pl-head"><span class="pl-ico tube-ico"><i></i></span><div><h2>${esc(here.name)}</h2><p>${here.lines.map(chip).join(' ')}</p></div></div>
       <input class="ph-q" id="tubeQ" placeholder="Where to?" autocomplete="off">
       <ol class="tube-list" id="tubeList">${trips.map(({ s, t }) => `<li><button data-to="${s.id}"><b>${esc(s.name)}</b><span>${t.lines.map(chip).join(' ')}</span><em>${t.stops} stop${t.stops === 1 ? '' : 's'}${t.lines.length > 1 ? ` · ${t.lines.length - 1} change${t.lines.length > 2 ? 's' : ''}` : ''}</em></button></li>`).join('')}</ol>
-      <p class="hint">Your car stays parked here. Tap 🚗 when you come out and it will pull up beside you.</p>`;
+      <p class="hint">Your car stays parked here. Tap 🚗 when you come out and it will drive itself to you.</p>`;
     const q = this.$('tubeQ'); q.addEventListener('keydown', (e) => e.stopPropagation());
     q.addEventListener('input', () => { const v = q.value.toLowerCase(); this.$('tubeList').querySelectorAll('li').forEach(li => { li.style.display = li.textContent.toLowerCase().includes(v) ? '' : 'none'; }); });
     this.$('placeBody').querySelectorAll('[data-to]').forEach(b => b.onclick = () => this.ride(here, C.TUBE_BY_ID[b.dataset.to]));

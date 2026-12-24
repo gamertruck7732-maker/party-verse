@@ -130,8 +130,8 @@ export class Life {
   // car: battery drain and charging. Returns nothing; changes the car in place.
   carStep(c, h) {
     const moved = c.speed * h;
-    let use = moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 25) / 30);
-    if (c.flying) use = use * 2.6 + h * 0.0011;
+    let use = c.flying ? moved / RANGE * 1.4 * (c.boosting ? 1.6 : 1) + h * 0.0004 + Math.max(0, c.vy) * h / RANGE * 3
+      : moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 25) / 30);
     this.battery = Math.max(0, this.battery - use);
     // Superchargers and your home charger
     const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = C.kerbOf(home);
@@ -142,7 +142,11 @@ export class Life {
     if (!c.boosting) c.boost = Math.min(1, c.boost + h * 0.1);
     if (this.battery <= 0) {
       c.boost = 0;
-      if (c.flying) { setFlying(c, false); this.drive.paintFly(); }
+      if (c.flying) {
+        if (!this.glideToast) { this.glideToast = true; this.toast('🪫 Battery flat. Gliding down on the reserve', 3000); }
+        c.vy = Math.min(c.vy, -6);
+        if (c.y <= (c.ground || 0) + 0.05) { setFlying(c, false); this.drive.paintFly(); this.glideToast = false; }
+      }
       const sp = Math.hypot(c.vx, c.vz); if (sp > 3.5) { c.vx *= 3.5 / sp; c.vz *= 3.5 / sp; }
     }
     // keep out of the river (bridges are fine)
@@ -214,14 +218,14 @@ export class Life {
   autoNeed(m) { return m * 1.6 / RANGE; }
   autoRemaining(T) {
     const c = this.drive.car, pts = this.path;
-    if (this.ap.mode === 'air' || !pts) return Math.hypot(T.x - c.x, T.z - c.z) * (this.ap.mode === 'air' ? 2.6 : 1.05);   // flying fast uses far more
+    if (this.ap.mode === 'air' || !pts) return this.ap.mode === 'air' ? Math.hypot(T.x - c.x, T.z - c.z) * 1.3 + 600 : Math.hypot(T.x - c.x, T.z - c.z) * 1.05;   // flying: a bit more per metre, plus the climb
     let L = 0; for (let k = Math.max(0, this.pidx || 0); k < pts.length - 1; k++) L += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
     return L;
   }
   // the Supercharger that gets you furthest towards where you're going, that you can still reach,
   // and that isn't one you've just charged at
   autoCharger(final) {
-    const c = this.drive.car, air = this.ap.mode === 'air', k = air ? 2.6 : 1.35;
+    const c = this.drive.car, air = this.ap.mode === 'air', k = air ? 1.3 : 1.35;
     const reach = this.battery / this.autoNeed(1) / k - 150;
     const here = Math.hypot(final.x - c.x, final.z - c.z), used = this.ap.used;
     const all = C.placesNear(c.x, c.z, 'supercharger', 200, 120);
@@ -238,6 +242,62 @@ export class Life {
     // nothing along the way in range: the nearest one you haven't just used
     return all.filter(ch => !used.includes(ch.id)).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0] || null;
   }
+  // points every 2 m along the route ahead, offset into a lane (positive = left-hand lane)
+  autoTrack(pts, bi, bt, len, lane) {
+    const out = []; let i = bi, t = bt, s = 0;
+    while (s <= len && i < pts.length - 1) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / L, dz = (bz - az) / L;
+      const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      out.push({ x: x + dz * lane, z: z - dx * lane, dx, dz, s });
+      t += 2 / L; s += 2; if (t >= 1) { i++; t = 0; }
+    }
+    return out;
+  }
+  // everything that could be in the way: traffic, other players' cars and people, pedestrians, street furniture and parked cars
+  autoObstacles(c, R) {
+    const o = [], near = (x, z) => Math.abs(x - c.x) < R && Math.abs(z - c.z) < R;
+    for (const v of this.level.traffic) if (v.active && near(v.x, v.z)) o.push({ x: v.x, z: v.z, r: v.kind === 'bus' ? 1.6 : 1.2, len: v.kind === 'bus' ? 5.5 : 2.4, ry: v.ry, vx: Math.sin(v.ry) * v.speed, vz: Math.cos(v.ry) * v.speed, kind: 'car' });
+    for (const p of this.players?.() || []) if (near(p.x, p.z)) o.push({ x: p.x, z: p.z, r: p.walking ? 0.5 : 1.2, len: p.walking ? 0.5 : 2.4, ry: 0, vx: 0, vz: 0, kind: p.walking ? 'ped' : 'car' });
+    for (const p of this.level.peds?.list || []) if (p.i >= 0 && near(p.x, p.z)) o.push({ x: p.x, z: p.z, r: 0.45, len: 0.45, ry: 0, vx: 0, vz: 0, kind: 'ped' });
+    for (const b of this.level.world.boxes) if (b.top != null && b.top > 0.4 && b.top < 6 && Math.max(b.hx, b.hz) < 4 && near(b.x, b.z)) o.push({ x: b.x, z: b.z, box: b, r: Math.min(b.hx, b.hz), kind: 'thing', vx: 0, vz: 0 });
+    return o;
+  }
+  // the first obstacle the car would hit driving this track; its distance along, size and speed along the track
+  autoScan(track, obs, half) {
+    let best = null;
+    for (const ob of obs) {
+      for (const p of track) {
+        let d;
+        if (ob.box) { const b = ob.box, cs = Math.cos(b.ry || 0), sn = Math.sin(b.ry || 0), lx = (p.x - b.x) * cs - (p.z - b.z) * sn, lz = (p.x - b.x) * sn + (p.z - b.z) * cs; d = Math.hypot(Math.max(0, Math.abs(lx) - b.hx), Math.max(0, Math.abs(lz) - b.hz)); }
+        else {
+          // cars are long: measure to the line through their length
+          const fx = Math.sin(ob.ry || 0), fz = Math.cos(ob.ry || 0), u = Math.max(-ob.len, Math.min(ob.len, (p.x - ob.x) * fx + (p.z - ob.z) * fz));
+          d = Math.hypot(p.x - (ob.x + fx * u), p.z - (ob.z + fz * u)) - ob.r;
+        }
+        if (d < half) {
+          const v = ob.vx * p.dx + ob.vz * p.dz;          // its speed along our way (negative = coming towards us)
+          if (!best || p.s < best.s) best = { s: p.s, r: ob.box ? 0.5 : ob.len * 0.5, v, kind: ob.kind };
+          break;
+        }
+      }
+    }
+    return best;
+  }
+  // the tallest building in a corridor ahead, and how far away it starts
+  skyline(x, z, dx, dz, len, half = 14) {
+    let top = 0, dist = 1e9;
+    const test = (b) => {
+      if (b.top == null || b.top < 20) return;
+      const ox = b.x - x, oz = b.z - z, u = ox * dx + oz * dz, r = Math.max(b.hx, b.hz);
+      if (u < -r || u > len + r) return;
+      if (Math.abs(ox * dz - oz * dx) > r + half) return;
+      if (b.top > top) top = b.top;
+      dist = Math.min(dist, Math.max(0, u - r));
+    };
+    for (const ch of this.level.chunks.values()) if (Math.abs(ch.cx - x) < len + 260 && Math.abs(ch.cz - z) < len + 260) for (const b of ch.boxes) test(b);
+    for (const b of this.level.lmBoxes || []) test(b);
+    return { top, dist };
+  }
   autoCtrl(user, h) {
     const c = this.drive.car, ap = this.ap, spec = carOf(c.type), TOP = spec.top / 3.6;
     if (!this.auto || !ap) return user;
@@ -249,7 +309,7 @@ export class Life {
 
     // charging in a bay: wait until there's enough for the rest of the trip, then carry on
     if (ap.phase === 'charge') {
-      const k = spec.flies && Math.hypot(ap.final.x - c.x, ap.final.z - c.z) > 450 ? 2.6 : 1.35;
+      const k = 1.35;
       const need = Math.min(1, this.autoNeed(Math.hypot(ap.final.x - c.x, ap.final.z - c.z) * k + 700));
       if (this.battery >= need || this.battery >= 0.995) {
         ap.used.push(ap.toCharger.id); if (ap.used.length > 6) ap.used.shift();
@@ -297,10 +357,21 @@ export class Life {
       }
     }
 
+    // nearly flat in the air: come down now, over the nearest street (not onto a roof)
+    if (c.flying && this.battery < 0.04 && !ap.landNow) {
+      const k = C.nearestRoad(c.x); ap.landNow = { x: C.roadAt(k), z: c.z, name: 'the street below' };
+      this.toast('🪫 Battery very low. Landing on the street below', 3000);
+    }
+    if (ap.landNow) ap.target = ap.landNow;
+    // stuck up on a roof (landed there, or the battery ran out): the Roadster takes off again, anything else gets towed
+    if (!c.flying && (c.roof || 0) > 2 && c.y >= c.roof - 0.1 && c.speed < 1) {
+      if (spec.flies && this.battery > 0.03) ap.mode = 'air';
+      else { this.autoOff('🤖 Self-driving off: stuck on a roof. Tow to a Supercharger for 5 coins'); this.show('lfTow', true); return BRAKE; }
+    }
     // road or sky? only the Roadster can fly; it flies when the trip is long, the roads go the long way round, or it's stuck
     if (!ap.mode) {
       const road = this.dest && this.path ? this.autoRemaining(T) : straight;
-      ap.mode = spec.flies && (straight > 450 || road > straight * 1.5 + 150) ? 'air' : 'road';
+      ap.mode = c.flying || (spec.flies && (straight > 450 || road > straight * 1.5 + 150)) ? 'air' : 'road';   // already up: fly there and land
       if (ap.mode === 'air') this.toast('✈️ Flying there: it\u2019s quicker than the roads', 2400);
     }
     if (ap.mode === 'road' && spec.flies && straight > 60) {
@@ -324,14 +395,33 @@ export class Life {
     // ---- flying ----
     if (ap.mode === 'air') {
       if (!c.flying) { setFlying(c, true); this.drive.paintFly(); }
-      const ALT = FLY_CEIL - 12, D = straight, w = steerTo(T.x, T.z);
+      const D = straight, w = steerTo(T.x, T.z);
       const over = D < 10;                                  // right above the spot: come straight down
+      // above the destination: stop flying and drop to the street in about a second, easing in at the bottom
+      if (over && c.speed < 6 && c.y > 1) {
+        if (!ap.drop) { ap.drop = { y0: c.y, t: 0 }; this.toast('🛬 Landing', 1400); }
+        const dr = ap.drop; dr.t += h;
+        const T1 = Math.min(1.6, 0.6 + dr.y0 / 250), k = Math.min(1, dr.t / T1), e = 1 - Math.pow(1 - k, 3);
+        c.y = Math.max(0, dr.y0 * (1 - e)); c.vy = 0; c.vx *= 0.8; c.vz *= 0.8;
+        c.x += (T.x - c.x) * Math.min(1, h * 3); c.z += (T.z - c.z) * Math.min(1, h * 3);
+        if (k >= 1) { c.y = 0; ap.drop = null; setFlying(c, false); this.drive.paintFly(); c.events?.push('land'); ap.mode = 'road'; }
+        return BRAKE;
+      }
+      // look ahead along the way for towers and spires, and fly high enough to clear them
+      ap.scanT = (ap.scanT || 0) - h;
+      if (ap.scanT <= 0) { ap.scanT = 0.25; ap.obs = this.skyline(c.x, c.z, (T.x - c.x) / (D || 1), (T.z - c.z) / (D || 1), Math.min(D + 20, 300)); }
+      const obs = ap.obs || { top: 0, dist: 1e9 };
+      if (c.speed < 1 && !over && c.y > 2) { ap.airStuck = (ap.airStuck || 0) + h; if (ap.airStuck > 1.5) { ap.extra = Math.min(120, (ap.extra || 0) + 40); ap.airStuck = 0; } } else ap.airStuck = 0;
+      const ALT = Math.min(FLY_CEIL - 4, Math.max(70, obs.top + 18) + (ap.extra || 0));
       ap.climbing = !over && c.y < ALT - 3;
-      const up = ap.climbing, down = over && c.speed < 3.5 || (!over && c.y > ALT + 3);
-      const high = c.y > ALT - 25;
-      let v = high ? Math.min(TOP * 1.15, Math.sqrt(2 * 6 * Math.max(0, D - 6))) : 3;
+      const up = ap.climbing, down = over && c.speed < 3.5 || (!over && c.y > ALT + 6);
+      // not high enough yet for what's ahead: slow down so you clear it while climbing
+      const short = obs.top + 8 - c.y;
+      let v = Math.min(TOP * 1.15, Math.sqrt(2 * 6 * Math.max(0, D - 6)));
+      if (short > 0) v = Math.min(v, Math.max(1.5, (obs.dist - 12) / (short / 12)));
+      const high = short <= 0;
       if (Math.abs(w) > 0.6) v = Math.min(v, 8);
-      const boost = high && D > 500 && Math.abs(w) < 0.15 && c.boost > 0.2 && this.battery > 0.4;
+      const boost = false;   // boost in the air burns the battery: self-driving cruises instead
       // touchdown
       if (over && c.y < 0.4 && (c.ground || 0) < 0.2) { setFlying(c, false); this.drive.paintFly(); c.vx = c.vz = 0; ap.mode = 'road'; return BRAKE; }
       return { throttle: c.speed < v ? 1 : c.speed > v + 2 ? -0.6 : 0, steer: Math.max(-1, Math.min(1, -w * 2)), brake: false, boost, up, down };
@@ -351,7 +441,11 @@ export class Life {
     let i = bi, along = seg(bi) * bt + look;
     while (i < pts.length - 2 && along > seg(i)) { along -= seg(i); i++; }
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = seg(i) || 1, dx = (bx - ax) / L, dz = (bz - az) / L, f = Math.min(1, along / L);
-    const last = i === pts.length - 2 && f > 0.6, lane = last ? 0 : C.LANE;
+    // which lane we're in: our own (left), or the other one while passing something stopped
+    ap.laneT = ap.laneT ?? C.LANE; ap.lane = ap.lane ?? C.LANE;
+    ap.lane += (ap.laneT - ap.lane) * Math.min(1, h * 1.6);
+    ap.odo = (ap.odo || 0) + c.speed * h;
+    const last = i === pts.length - 2 && f > 0.6, lane = last ? 0 : ap.lane;
     const w = steerTo(ax + (bx - ax) * f + dz * lane, az + (bz - az) * f - dx * lane);
     // the car's own top speed, braking in time for corners and the end of the trip
     let target = TOP, toTurn = seg(bi) * (1 - bt), turnAhead = false;
@@ -364,11 +458,40 @@ export class Life {
     let toEnd = seg(bi) * (1 - bt); for (let k = bi + 1; k < pts.length - 1; k++) toEnd += seg(k);
     target = Math.min(target, Math.sqrt(2 * 7 * Math.max(0, toEnd - 8)));
     if (Math.abs(w) > 0.8) target = Math.min(target, 5);
-    // keep a safe gap: stopping distance grows with speed
-    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), gap = 10 + c.speed * c.speed / 14;
-    const blocked = (x, z, r = 2.4) => { const ox = x - c.x, oz = z - c.z, a = ox * fx + oz * fz, sd = Math.abs(ox * fz - oz * fx); return a > 0 && a < gap && sd < r; };
-    ap.waiting = this.level.traffic.some(v => v.active && blocked(v.x, v.z)) || (this.players?.() || []).some(p => blocked(p.x, p.z)) || this.level.peds?.list.some(p => p.i >= 0 && blocked(p.x, p.z, 1.6));
-    if (ap.waiting) target = 0;
+    // ---- obstacles: look along the track we're actually about to drive, not just straight ahead ----
+    const Lmax = Math.min(110, 18 + c.speed * c.speed / 10 + c.speed);
+    const track = this.autoTrack(pts, bi, bt, Lmax, ap.lane);
+    const obs = this.autoObstacles(c, Lmax + 6);
+    const hit = this.autoScan(track, obs, 1.15);
+    ap.waiting = false;
+    if (hit) {
+      const room = hit.s - hit.r - 3.5;                      // stop a car's length short of it
+      const vLead = Math.max(0, hit.v);
+      const safe = room <= 0 ? 0 : Math.min(TOP, vLead + Math.sqrt(2 * 6 * room));
+      if (safe < target) { target = safe; ap.waiting = safe < 0.5; }
+      if (hit.kind === 'ped' && hit.s < 30) target = Math.min(target, 4 + hit.s * 0.2);
+    }
+    // people near the edge of the road: ease off
+    if (obs.some(o => o.kind === 'ped' && Math.hypot(o.x - c.x, o.z - c.z) < 14 && Math.abs((o.x - c.x) * Math.sin(c.ry) + (o.z - c.z) * Math.cos(c.ry)) > 0)) target = Math.min(target, Math.max(9, target * 0.85));
+    // blocked by something that isn't moving: pass it in the other lane when that's clear
+    const stuckBehind = hit && hit.v < 0.5 && hit.kind !== 'ped' && hit.s < 26 && c.speed < 3;
+    ap.blockT = stuckBehind ? (ap.blockT || 0) + h : 0;
+    if (ap.laneT > 0 && ap.blockT > 1.2) {
+      const other = this.autoTrack(pts, bi, bt, hit.s + 45, -C.LANE);
+      const clear = !this.autoScan(other, obs, 1.2);
+      if (clear) { ap.laneT = -C.LANE; ap.passUntil = ap.odo + hit.s + hit.r + 14; ap.blockT = 0; this.toast('🤖 Going round', 1200); }
+    }
+    if (ap.laneT < 0) {
+      target = Math.min(target, 9);                          // pass slowly
+      const back = this.autoTrack(pts, bi, bt, 22, C.LANE);
+      if (ap.odo > ap.passUntil && !this.autoScan(back, obs, 1.15)) ap.laneT = C.LANE;
+      const ahead = this.autoTrack(pts, bi, bt, 30, -C.LANE), onc = this.autoScan(ahead, obs, 1.2);
+      if (onc && onc.s < 18) target = 0;                     // something coming the other way: wait
+    }
+    // wedged against something (a wall, a bollard): back up a little and try again
+    if (ap.rev > 0) { ap.rev -= h; return { throttle: -0.8, steer: ap.revSteer, brake: false, boost: false, up: false, down: false }; }
+    ap.wedgeT = target > 3 && c.speed < 0.4 && !ap.waiting ? (ap.wedgeT || 0) + h : 0;
+    if (ap.wedgeT > 2.2) { ap.wedgeT = 0; ap.rev = 1.1; ap.revSteer = w > 0 ? 1 : -1; }
     const dv = target - c.speed;
     const boost = !turnAhead && toTurn > 150 && toEnd > 200 && Math.abs(w) < 0.08 && dv > 0 && c.speed > 15 && this.battery > 0.15;
     return { throttle: dv > 0 ? 1 : dv < -1.5 ? -1 : 0, steer: Math.max(-1, Math.min(1, -w * 2.4)), brake: dv < -8, boost, up: false, down: false };

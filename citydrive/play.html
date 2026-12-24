@@ -28,9 +28,12 @@
     .opt.guest span { color: var(--on-road-2); }
     .gate small { color: var(--on-road-2); font-size: 13px; }
     .gate small a { color: var(--on-road); }
-    .back { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: none; gap: 6px; opacity: .35; transition: opacity .2s; }
+    /* a small tab on the left edge, out of the way of the game's own buttons; slides out on hover or tap */
+    .back { position: fixed; left: 0; top: 50%; transform: translate(calc(-100% + 22px), -50%); z-index: 2; display: none; flex-direction: column; gap: 6px; padding: 10px 30px 10px 10px; background: rgba(18, 20, 24, .78); border-radius: 0 12px 12px 0; transition: transform .2s; }
     body.playing .back { display: flex; }
-    .back:hover, .back:focus-within { opacity: 1; }
+    .back:hover, .back:focus-within, .back.open { transform: translate(0, -50%); }
+    .back .tab { position: absolute; right: 0; top: 0; bottom: 0; width: 22px; border: 0; background: none; color: #e8b923; font: 700 16px var(--font); cursor: pointer; }
+    @media (prefers-reduced-motion: reduce) { .back { transition: none; } }
     .back a { color: #17191c; background: #e8b923; text-decoration: none; padding: 6px 12px; border-radius: 8px; font: 600 14px var(--font); }
     .back a + a { background: #f6f6f2; }
   </style>
@@ -59,7 +62,7 @@
   </main>
 
   <iframe id="game" title="City Drive" allow="fullscreen; microphone; autoplay; clipboard-write; gamepad; screen-wake-lock" allowfullscreen></iframe>
-  <div class="back"><a href="/">← City Drive</a><a id="direct" target="_blank" rel="noopener">Open full page</a></div>
+  <div class="back" id="back"><a href="/">← City Drive</a><a id="direct" target="_blank" rel="noopener">Open full page</a><button class="tab" aria-label="Show links" onclick="this.parentNode.classList.toggle('open')">›</button></div>
   <script>
     // the game runs on PARTYVERSE, inside this page. ?go=1 drops you into the city; ?auth= opens sign-in first
     const GAME = 'https://party-verse-09i7.onrender.com/play?mode=drive&go=1';

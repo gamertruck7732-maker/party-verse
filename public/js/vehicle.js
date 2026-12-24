@@ -76,7 +76,7 @@ export function stepCar(c, ctrl, world, dt) {
 }
 // Flight (Roadster only): hover thrusters, banked turns, climb and dive. Buildings block you below their roofs,
 // and you can set down on a rooftop. Turning flight off drops you back to the ground on gravity.
-export const FLY_CEIL = 140;
+export const FLY_CEIL = 290;          // above the tallest towers and spires
 function stepFlight(c, ctrl, world, dt) {
   const C = carOf(c.type), top = C.top / KMH * 1.15 * (c.boosting ? 1.3 : 1);
   let fwd = c.vx * Math.sin(c.ry) + c.vz * Math.cos(c.ry);

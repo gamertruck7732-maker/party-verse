@@ -104,7 +104,7 @@ export class Input {
       if (looks.size < 2) pinch = null;
     };
     addEventListener('touchend', end); addEventListener('touchcancel', end);
-    this.releaseTouches = () => { endStick(); looks.clear(); pinch = null; this.touchJump = false; };
+    this.releaseTouches = () => { endStick(); looks.clear(); pinch = null; this.touchJump = false; this.touchDive = false; };
 
     const hold = (id, down, up) => {
       const el = document.getElementById(id);
@@ -113,7 +113,7 @@ export class Input {
       el.addEventListener('touchend', rel, { passive: false }); el.addEventListener('touchcancel', rel, { passive: false });
     };
     hold('btnJump', () => { this.jumpPressed = true; this.touchJump = true; navigator.vibrate?.(8); }, () => { this.touchJump = false; });
-    hold('btnDive', () => { this.divePressed = true; navigator.vibrate?.(12); });
+    hold('btnDive', () => { this.divePressed = true; this.touchDive = true; navigator.vibrate?.(12); }, () => { this.touchDive = false; });
     hold('btnPower', () => { this.powerPressed = true; navigator.vibrate?.(20); });
     // stop iOS pinch-zoom / double-tap zoom / long-press menus on the game
     document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -133,6 +133,20 @@ export class Input {
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     return { x: fx * f + rx * s, z: fz * f + rz * s };
+  }
+  // City Drive: W/S or stick up/down = accelerate / brake & reverse, A/D or stick sideways = steer,
+  // Space or Drift button = handbrake drift, Shift or Boost button = boost.
+  drive() {
+    if (!this.enabled) return { throttle: 0, steer: 0, brake: false, boost: false };
+    let f = 0, s = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) f -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) s -= 1;
+    if (this.touch.active) { f = Math.abs(this.touch.y) > 0.2 ? -this.touch.y : 0; s = Math.abs(this.touch.x) > 0.12 ? this.touch.x : 0; }
+    const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.touchJump;
+    if (this.touch.active || this.touchJump) f = Math.max(f, boost ? 1 : f);
+    return { throttle: Math.max(-1, Math.min(1, f)), steer: Math.max(-1, Math.min(1, s)), brake: this.keys.has('Space') || !!this.touchDive, boost };
   }
   consume() {
     const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed, pw = this.enabled && this.powerPressed;

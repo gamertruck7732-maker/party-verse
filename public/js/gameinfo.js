@@ -10,5 +10,6 @@ export const INFO = {
   doordash: { color: '#6c5cff', name: 'Door Dash',    icon: '🚪', type: 'race', desc: 'Every row has real doors and solid fakes. Pick fast, smash through and keep running.' },
   hammerhill: { color: '#13a89a', name: 'Hammer Hill', icon: '🔨', type: 'race', desc: 'Climb backwards conveyors, dodge the swinging hammers and launch to the top.' },
   blockparty: { color: '#ff8a3d', name: 'Block Party', icon: '🧱', type: 'survival', desc: 'Walls slide across the stage. Jump the low ones, find the gap in the tall ones.' },
+  citydrive: { color: '#2f6bff', name: 'City Drive', icon: '🚗', type: 'score', desc: 'Free-roam the city in an electric car. Grab coins, hit delivery beacons and launch off ramps.' },
   coinrush: { color: '#22b864', name: 'Coin Rush',     icon: '🪙', type: 'score', desc: 'Grab coins and gems. Dive into rivals to steal 2 coins. Lowest scores are out.' },
 };

@@ -10,10 +10,10 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <title>PARTYVERSE</title>
-  <meta name="theme-color" content="#1a49d6">
+  <meta name="theme-color" content="#0a0f1a">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
-  <link rel="preload" href="/fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/google-sans-flex-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/style.css">
   <script>
@@ -34,6 +34,7 @@
   <div class="topbar" id="topbar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="topbarFill"></i></div>
   <div id="game"></div>
 
+  <div class="vignette"></div>
   <!-- Home screen -->
   <div id="menu">
     <div class="home-top">
@@ -46,6 +47,8 @@
         </div>
       </div>
       <div class="spacer"></div>
+      <span class="live-chip" id="liveChip"><i></i><span id="liveText">Connecting</span></span>
+      <button class="cmdk" id="btnCmdk" aria-label="Quick commands"><span>Search</span><kbd id="cmdkKey">Ctrl K</kbd></button>
       <button class="coin-pill" id="coinPill" aria-label="Coins: how to get more"><span class="ci">🪙</span><span id="coinNum">0</span><span class="pend" id="coinPend"></span><span class="plus">+</span></button>
       <button class="icon-btn gift" id="btnGift" aria-label="Free gift">🎁<span class="gift-time" id="giftTime"></span></button>
       <button class="icon-btn" id="btnSettingsHome" aria-label="Settings">⚙️</button>
@@ -53,10 +56,10 @@
     </div>
     <div class="logo-wrap"><h1 class="logo">PARTY<span>VERSE</span></h1></div>
     <nav class="rail" aria-label="Menu">
-      <button id="btnAvatar"><i>🎨</i><span>Avatar</span></button>
-      <button id="btnQuests"><i>📋</i><span>Quests</span><b class="badge hidden" id="questBadge"></b></button>
-      <button id="btnBoard"><i>🏆</i><span>Ranks</span></button>
-      <button id="btnGames"><i>🎮</i><span>Games</span></button>
+      <button id="btnAvatar" data-key="A"><i>🎨</i><span>Avatar</span></button>
+      <button id="btnQuests" data-key="Q"><i>📋</i><span>Quests</span><b class="badge hidden" id="questBadge"></b></button>
+      <button id="btnBoard" data-key="L"><i>🏆</i><span>Ranks</span></button>
+      <button id="btnGames" data-key="G"><i>🎮</i><span>Games</span></button>
     </nav>
     <div class="panel rooms">
       <h3>Play with friends</h3>
@@ -65,15 +68,21 @@
       <div id="connStatus">Connecting…</div>
     </div>
     <div class="play-zone">
-      <div class="mode-card" id="modePick" role="group" aria-label="Game mode">
-        <button class="arrow" data-dir="-1" aria-label="Previous mode">‹</button>
-        <div class="mid" id="modeMid"><b id="modeName">🏆 Classic</b><small id="modeDesc">Every game can come up</small><div class="mode-dots" id="modeDots"></div></div>
-        <button class="arrow" data-dir="1" aria-label="Next mode">›</button>
-      </div>
-      <button id="btnQuick" class="play-btn"><span>PLAY</span></button>
+      <div class="mode-desc"><b id="modeName">Classic</b><span id="modeDesc">Every game can come up</span></div>
+      <div class="modes" id="modePick" role="radiogroup" aria-label="Game mode"></div>
+      <button id="btnQuick" class="play-btn">PLAY</button>
     </div>
     <div class="help">
       <span><kbd>WASD</kbd> move</span><span><kbd>Space</kbd> jump</span><span><kbd>Shift</kbd> dive</span><span><kbd>Q</kbd> power</span><span><kbd>Enter</kbd> chat</span><span><kbd>T</kbd> quick chat</span>
+    </div>
+  </div>
+
+  <!-- Command palette (Ctrl/Cmd + K) -->
+  <div id="palette" class="palette-wrap hidden">
+    <div class="palette" role="dialog" aria-label="Quick commands">
+      <input id="palIn" placeholder="Type a command or a room code…" autocomplete="off" aria-label="Search commands">
+      <ul id="palList" role="listbox"></ul>
+      <div class="pfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
     </div>
   </div>
 
@@ -217,6 +226,7 @@
           <option value="doordash">🚪 Door Dash</option>
           <option value="hammerhill">🔨 Hammer Hill</option>
           <option value="blockparty">🧱 Block Party</option>
+          <option value="citydrive">🚗 City Drive (free roam)</option>
           </optgroup>
         </select>
         <label class="check"><input type="checkbox" id="fillBots" checked> Fill empty spots with bots</label>
@@ -303,6 +313,16 @@
   <div id="emoteTray" class="emote-tray hidden"></div>
   <div id="feed" class="feed"></div>
   <div id="special" class="special hidden"></div>
+  <!-- City Drive HUD -->
+  <div class="drive-hud" id="driveHud">
+    <canvas id="minimap" class="minimap" width="168" height="168" aria-label="City map"></canvas>
+    <div class="speedo" id="speedo">
+      <div class="sp-row"><span class="sp-num" id="speedNum">0</span><span class="sp-unit">mph</span></div>
+      <div class="boost"><i id="boostFill"></i></div>
+      <div class="sp-sub"><button class="car-btn" id="carBtn" aria-label="Switch car"><span id="carName">Roadster</span> <kbd>C</kbd></button><span id="chargeTag" class="charge"></span></div>
+    </div>
+    <div class="drive-keys"><span><kbd>W</kbd><kbd>S</kbd> drive</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>Space</kbd> drift</span><span><kbd>Shift</kbd> boost</span><span><kbd>Q</kbd> horn</span></div>
+  </div>
   <button id="btnMute" class="mute" title="Sound">🔊</button>
   <button id="btnSettings" class="mute settings" title="Settings" aria-label="Settings">⚙️</button>
   <button id="btnFull" class="mute full hidden" title="Fullscreen">⛶</button>

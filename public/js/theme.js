@@ -1,9 +1,9 @@
 // UI themes + graphics quality. Themes are CSS token sets switched by <html data-theme="...">.
 export const THEMES = [
-  { id: 'toybox',   name: 'Arcade Blue', swatch: ['#2f7bff', '#1a49d6', '#ffc400', '#36d147'] },
-  { id: 'midnight', name: 'Galaxy',      swatch: ['#6a3cff', '#4321c4', '#3ee6ff', '#ff4fa3'] },
-  { id: 'sunset',   name: 'Lava',        swatch: ['#ff6a3d', '#e0402a', '#ffc400', '#9c1f22'] },
-  { id: 'mint',     name: 'Jungle',      swatch: ['#17c48c', '#0d9a72', '#ffc400', '#ff4fa3'] },
+  { id: 'toybox',   name: 'Signal',  swatch: ['#5b8cff', '#9a6bff', '#0a0f1a', '#e9eef9'] },
+  { id: 'midnight', name: 'Aurora',  swatch: ['#2ee6c8', '#4f8cff', '#0a0f1a', '#e9eef9'] },
+  { id: 'sunset',   name: 'Ember',   swatch: ['#ff8a45', '#ff3d6e', '#0a0f1a', '#e9eef9'] },
+  { id: 'mint',     name: 'Mono',    swatch: ['#f2f5fb', '#a8b4c8', '#0a0f1a', '#66748f'] },
 ];
 const KEY = 'pv-theme', GFX = 'pv-gfx';
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
@@ -13,7 +13,7 @@ export function applyTheme(id) {
   const t = THEMES.find(x => x.id === id) ? id : 'toybox';
   document.documentElement.dataset.theme = t;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = t === 'midnight' ? '#4321c4' : t === 'sunset' ? '#e0402a' : t === 'mint' ? '#0d9a72' : '#1a49d6';
+  if (meta) meta.content = '#0a0f1a';
   return t;
 }
 export function setTheme(id) { localStorage.setItem(KEY, id); return applyTheme(id); }

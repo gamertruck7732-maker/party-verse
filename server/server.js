@@ -9,6 +9,12 @@ import { GAMES, MODES, planRound } from './games.js';
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
+import { CITY_SPOTS, DROP_FROM } from '../public/js/levels/citylayout.js';
+// games with server-placed pickups: where they can appear, how many at once, how close you must be
+const PICKUPS = {
+  coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
+  citydrive: { spots: CITY_SPOTS, n: 60, near: 9, value: (s) => s >= DROP_FROM ? 5 : 1, drops: 4 },
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -218,17 +224,19 @@ class Room {
   startGameLogic() {
     const r = this.round;
     if (!r) return;
-    if (r.game === 'coinrush') for (let i = 0; i < 14; i++) this.spawnCoin();
+    const P = PICKUPS[r.game];
+    if (P) { for (let i = 0; i < P.n; i++) this.spawnCoin(); for (let i = 0; i < (P.drops || 0); i++) this.spawnCoin(true); }
     if (r.game === 'bombtag') this.startBombWave(18);
   }
-  spawnCoin() {
-    const r = this.round;
-    if (!r || r.ended || r.game !== 'coinrush') return;
+  spawnCoin(drop = false) {
+    const r = this.round, P = r && PICKUPS[r.game];
+    if (!P || r.ended) return;
     const used = new Set([...r.coins.values()].map(k => k.spot));
-    const free = COIN_SPOTS.map((_, i) => i).filter(i => !used.has(i));
+    const lo = P.drops ? (drop ? DROP_FROM : 0) : 0, hi = P.drops ? (drop ? P.spots.length : DROP_FROM) : P.spots.length;
+    const free = []; for (let i = lo; i < hi; i++) if (!used.has(i)) free.push(i);
     if (!free.length) return;
     const spot = free[Math.floor(Math.random() * free.length)];
-    const c = ++r.coinSeq, value = Math.random() < 0.12 ? 5 : 1;
+    const c = ++r.coinSeq, value = P.value(spot);
     r.coins.set(c, { spot, value });
     this.broadcast({ t: 'coinSpawn', c, s: spot, v: value });
   }
@@ -481,7 +489,7 @@ wss.on('connection', (ws) => {
         break;
       case 'quick': {
         if (room) room.remove(p);
-        const mode = MODES[m.mode] ? m.mode : 'show';
+        const mode = m.mode === 'drive' ? 'citydrive' : MODES[m.mode] ? m.mode : 'show';
         let r = [...rooms.values()].find(r => r.isPublic && r.playlist === mode && r.state === 'lobby' && r.humans().length < MAX_PLAYERS);
         if (!r) { r = new Room(true); r.playlist = mode; }
         r.add(p);
@@ -597,16 +605,18 @@ wss.on('connection', (ws) => {
       }
       case 'coin': {
         const r = room?.round;
-        if (!r || r.game !== 'coinrush' || room.state !== 'playing' || !owns(m.id) || r.status.get(m.id) !== 'alive') return;
+        const P = r && PICKUPS[r.game];
+        if (!P || room.state !== 'playing' || !owns(m.id) || r.status.get(m.id) !== 'alive') return;
         const k = r.coins.get(m.c);
         if (!k) return;
-        const st = room.players.get(m.id)?.state, [x, , z] = COIN_SPOTS[k.spot];
-        if (st && Math.hypot(st[0] - x, st[2] - z) > 4) return;                               // must be near the coin
+        const st = room.players.get(m.id)?.state, [x, , z] = P.spots[k.spot];
+        if (st && Math.hypot(st[0] - x, st[2] - z) > P.near) return;                          // must be near the pickup
         r.coins.delete(m.c);
         r.scores.set(m.id, (r.scores.get(m.id) || 0) + k.value);
         room.broadcast({ t: 'coinTaken', c: m.c, by: m.id, score: r.scores.get(m.id), v: k.value });
         room.quest(room.players.get(m.id), 'coins10', k.value);
-        room.later(1200, () => room.spawnCoin());
+        const isDrop = P.drops && k.spot >= DROP_FROM;
+        room.later(isDrop ? 2500 : 1200, () => room.spawnCoin(isDrop));
         break;
       }
       case 'gift': {

@@ -14,11 +14,12 @@ export const GAMES = {
   doordash: { id: 'doordash', name: 'Door Dash',     type: 'race',     duration: 110, final: false },
   hammerhill: { id: 'hammerhill', name: 'Hammer Hill', type: 'race',   duration: 130, final: false },
   blockparty: { id: 'blockparty', name: 'Block Party', type: 'survival', duration: 100, final: true },
+  citydrive: { id: 'citydrive', name: 'City Drive', type: 'score', duration: 180, final: true, solo: true },   // its own mode, never in a show
 };
 
 export const OPENERS = ['gauntlet', 'skyhop', 'coinrush', 'doordash', 'hammerhill'];
 export const FINALS = Object.values(GAMES).filter(g => g.final).map(g => g.id);
-const ALL = Object.keys(GAMES);
+const ALL = Object.keys(GAMES).filter(id => !GAMES[id].solo);
 const OF = (...types) => ALL.filter(id => types.includes(GAMES[id].type));
 
 // Show modes: which games a show draws from, and whether rounds get a random twist.

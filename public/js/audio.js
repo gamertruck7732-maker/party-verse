@@ -35,7 +35,26 @@ function noise(d = 0.2, v = 0.3, hp = 800) {
   src.connect(f); f.connect(g); g.connect(master);
   src.start();
 }
+// EV motor: a soft whine that rises with speed (two detuned oscillators through a lowpass)
+let hum = null;
+export function setHum(speed, boosting) {
+  if (!ctx) return;
+  if (speed == null) { if (hum) { hum.g.gain.setTargetAtTime(0, ctx.currentTime, 0.1); } return; }
+  if (!hum) {
+    const g = ctx.createGain(), f = ctx.createBiquadFilter(), o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0;
+    o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); o1.start(); o2.start();
+    hum = { g, f, o1, o2 };
+  }
+  const t = ctx.currentTime, base = 70 + speed * 9;
+  hum.o1.frequency.setTargetAtTime(base, t, 0.08); hum.o2.frequency.setTargetAtTime(base * 2.01, t, 0.08);
+  hum.f.frequency.setTargetAtTime(500 + speed * 40 + (boosting ? 900 : 0), t, 0.1);
+  hum.g.gain.setTargetAtTime(Math.min(0.09, 0.025 + speed * 0.0016) * (boosting ? 1.5 : 1), t, 0.1);
+}
 export const sfx = {
+  horn: () => { tone({ f: 392, d: 0.45, type: 'square', v: 0.12 }); tone({ f: 494, d: 0.45, type: 'square', v: 0.1 }); },
+  bump: () => { noise(0.12, 0.25, 200); tone({ f: 110, f2: 60, d: 0.12, type: 'sine', v: 0.35 }); },
+  launch: () => tone({ f: 300, f2: 900, d: 0.35, type: 'sawtooth', v: 0.1 }),
   jump: () => tone({ f: 300, f2: 620, d: 0.14, type: 'square', v: 0.15 }),
   land: () => tone({ f: 160, f2: 80, d: 0.08, type: 'sine', v: 0.3 }),
   dive: () => tone({ f: 500, f2: 200, d: 0.2, type: 'sawtooth', v: 0.12 }),

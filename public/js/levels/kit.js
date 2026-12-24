@@ -49,7 +49,7 @@ export class Level {
     this.seed = seed;
     this.killY = -25;
     this.type = 'survival';
-    this.theme = ['#5aa9ff', '#bfe3ff', '#ffd6f0'];
+    this.theme = ['#1d2c66', '#8a7cc8', '#ffb59a'];   // dusk: deep blue to violet to a warm horizon
   }
 
   mat(color, opts = {}) {

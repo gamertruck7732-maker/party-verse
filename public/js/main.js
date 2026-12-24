@@ -11,7 +11,9 @@ import { initTheme, THEMES, currentTheme, setTheme, currentGfx, setGfx } from '.
 initTheme();
 import { usePower, poundImpact, applyFx, playFx, tickPower } from './powers.js';
 import { LEVELS, INFO } from './levels/index.js';
-import { initAudio, sfx, setMuted } from './audio.js';
+import { initAudio, sfx, setMuted, setHum } from './audio.js';
+import { Drive, carFlags } from './drive.js';
+import { CARS } from './vehicle.js';
 import { angleLerp } from './util.js';
 import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS, REWARDS, GIFT, QUICK_CHAT, QUICK_EMOJI, levelUpReward } from './catalog.js';
 import { COIN_SPOTS } from './levels/coinspots.js';
@@ -53,6 +55,9 @@ const G = {
   winnerId: null,
 };
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
+// City Drive controller (cars, chase cam, speedo, minimap)
+let drive = null;
+const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => id === net.id ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
 world.scene.add(me.char.root);
 const fx = new FX(world.scene, world.mobile);
 world.setQuality(currentGfx());
@@ -64,6 +69,7 @@ const nameOf = (id) => id === net.id ? myName() : (playerInfo(id)?.name || '???'
 
 // ---------------- level management ----------------
 function loadLevel(id, seed = 1) {
+  if (drive?.on) { drive.stop(); setHum(null); for (const a of G.avatars.values()) a.char.root.scale.setScalar(1); me.char.root.scale.setScalar(1); }
   if (G.level) G.level.dispose();
   G.level = new LEVELS[id](world.scene, seed);
   G.level.id = id;
@@ -174,26 +180,29 @@ function buildMenu() {
   // ---- mode picker for Quick Play ----
   G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'show'; } catch { return 'show'; } })();
   const MODES = [
-    { id: 'show', name: '🏆 Classic', desc: 'Every game can come up' },
-    { id: 'races', name: '🏁 Race Rush', desc: 'Races only, first to finish wins' },
-    { id: 'survival', name: '🛡️ Survival', desc: 'No finish lines. Last one standing' },
-    { id: 'chaos', name: '🌀 Chaos', desc: 'A wild twist every round' },
+    { id: 'show', icon: '🏆', name: 'Classic', desc: 'Every game can come up' },
+    { id: 'races', icon: '🏁', name: 'Race Rush', desc: 'Races only, first to finish wins' },
+    { id: 'survival', icon: '🛡️', name: 'Survival', desc: 'No finish line. Last one standing' },
+    { id: 'chaos', icon: '🌀', name: 'Chaos', desc: 'A wild twist every round' },
+    { id: 'drive', icon: '🚗', name: 'City Drive', desc: 'Free-roam the city in an EV', isNew: true },
   ];
-  $('modeDots').innerHTML = MODES.map(() => '<i></i>').join('');
+  G.MODES = MODES;
+  for (const m of MODES) {
+    const b = document.createElement('button');
+    b.className = 'mode-card lit' + (m.isNew ? ' new' : ''); b.setAttribute('role', 'radio'); b.dataset.mode = m.id;
+    b.innerHTML = `<i>${m.icon}</i><b></b>`; b.querySelector('b').textContent = m.name;
+    b.onclick = () => { G.quickMode = m.id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
+    $('modePick').appendChild(b);
+  }
   const paintModes = () => {
-    const k = Math.max(0, MODES.findIndex(m => m.id === G.quickMode)), m = MODES[k];
+    const m = MODES.find(x => x.id === G.quickMode) || MODES[0];
     $('modeName').textContent = m.name; $('modeDesc').textContent = m.desc;
-    [...$('modeDots').children].forEach((d, i) => d.classList.toggle('on', i === k));
+    $('modePick').querySelectorAll('.mode-card').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === m.id)));
   };
-  const stepMode = (d) => { const k = MODES.findIndex(m => m.id === G.quickMode); G.quickMode = MODES[(k + d + MODES.length) % MODES.length].id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
-  $('modePick').querySelectorAll('.arrow').forEach(b => b.onclick = () => stepMode(+b.dataset.dir));
-  $('modeMid').onclick = () => stepMode(1);
-  // swipe the mode card on touch screens
-  let sx = null;
-  $('modePick').addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
-  $('modePick').addEventListener('touchend', (e) => { if (sx != null) { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 40) stepMode(dx < 0 ? 1 : -1); } sx = null; });
+  G.stepMode = (d) => { const k = Math.max(0, MODES.findIndex(m => m.id === G.quickMode)); G.quickMode = MODES[(k + d + MODES.length) % MODES.length].id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
+  G.paintModes = paintModes;
   const qm = new URLSearchParams(location.search).get('mode');
-  if (qm && ['show', 'races', 'survival', 'chaos'].includes(qm)) G.quickMode = qm;
+  if (qm && ['show', 'races', 'survival', 'chaos', 'drive'].includes(qm)) G.quickMode = qm;
   paintModes();
   // ---- settings: theme + graphics ----
   const tg = $('themeGrid');
@@ -259,7 +268,7 @@ function refreshAbilities() {
   $('powerHud').querySelector('.ico').textContent = P.icon;
   $('powerHud').querySelector('.nm').textContent = P.name;
   $('powerHud').title = P.desc;
-  $('btnPower').querySelector('.ico').textContent = P.icon;
+  $('btnPower').querySelector('.ico').textContent = drive?.on ? '📯' : P.icon;
 }
 
 // ---------- feed, emotes, quests ----------
@@ -485,7 +494,7 @@ function sendChat(text) {
 }
 function buildChat() {
   const q = $('quickChat');
-  QUICK_CHAT.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { net.send({ t: 'chat', q: i }); sfx.click(); if (input.isTouch) closeChat(); }; q.appendChild(b); });
+  QUICK_CHAT.forEach((t, i) => { const b = document.createElement('button'); b.innerHTML = `<span class="qk">${(i + 1) % 10}</span>`; b.append(t); b.onclick = () => { net.send({ t: 'chat', q: i }); sfx.click(); if (input.isTouch) closeChat(); }; q.appendChild(b); });
   QUICK_EMOJI.forEach((e) => { const b = document.createElement('button'); b.className = 'emo'; b.textContent = e; b.onclick = () => { sendChat(e); sfx.click(); if (input.isTouch) closeChat(); }; q.appendChild(b); });
   $('chatSend').onclick = () => { sendChat($('chatInput').value); $('chatInput').value = ''; if (input.isTouch) closeChat(); else $('chatInput').focus(); };
   $('chatClose').onclick = closeChat;
@@ -502,7 +511,7 @@ function addChat(m) {
   if (m.sys) { d.className = 'msg sys'; d.textContent = m.text; }
   else {
     d.className = 'msg' + (m.id === net.id ? ' mine' : '') + (m.quick ? ' quick' : '');
-    const b = document.createElement('span'); b.className = 'who'; b.style.color = m.color; b.textContent = m.name;
+    const b = document.createElement('span'); b.className = 'who'; b.style.color = `color-mix(in srgb, ${m.color} 55%, #ffffff)`; b.textContent = m.name;
     d.append(b, document.createTextNode(m.text));
     // speech bubble over the sender's head
     const ch = m.id === net.id ? me.char : (G.avatars.get(m.id)?.char || G.bots.get(m.id)?.char);
@@ -525,6 +534,7 @@ addEventListener('keydown', (e) => {
     const i = (+e.code.slice(5) + 9) % 10; if (QUICK_CHAT[i]) { net.send({ t: 'chat', q: i }); closeChat(); e.stopImmediatePropagation(); }
   }
   else if (e.code === 'KeyF' && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
+  else if (e.code === 'KeyC' && drive?.on) drive.setType(drive.type + 1);
 }, true);
 
 // ---------------- modes ----------------
@@ -579,7 +589,7 @@ function startRound(m) {
   clearBots();
   m.participants.forEach((id, i) => {
     const sp = G.level.spawn(i, n);
-    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; me.body.chanceUsed = false; G.mySpawn = sp; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; }
+    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; me.body.chanceUsed = false; G.mySpawn = sp; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; if (G.level.drive) drive.start(G.level, sp); }
     else snapAvatar(id, sp);
   });
   if (isHost()) adoptBots(true);
@@ -617,6 +627,7 @@ function startRound(m) {
   if (input.isTouch && innerHeight > innerWidth) { const r = $('rotate'); r.classList.remove('hidden'); r.style.animation = 'none'; void r.offsetWidth; r.style.animation = ''; setTimeout(() => r.classList.add('hidden'), 4000); }
 }
 function goalText(m) {
+  if (G.level?.drive) return 'Most points in 3 minutes wins. Coins 1, delivery beacons 5';
   if (m.type === 'race') return m.final ? 'Race to the finish! First one wins' : `First ${m.qualify} across the line qualify`;
   return m.final ? 'Last one standing wins!' : `Survive! ${m.qualify} will qualify`;
 }
@@ -636,7 +647,9 @@ function adoptBots(fresh) {
     else body.teleport(a.target.x, a.target.y + 0.2, a.target.z, a.target.ry);
     body.bestZ = body.pos.z; body.bestNode = 0;
     body.powerCd = 2 + Math.random() * 3;
-    G.bots.set(b.id, { id: b.id, body, skill: b.skill, mem: {}, stuck: 0, status: st, think: 0, act: { x: 0, z: 0, jump: false, dive: false } });
+    const bot = { id: b.id, body, skill: b.skill, mem: {}, stuck: 0, status: st, think: 0, act: { x: 0, z: 0, jump: false, dive: false } };
+    if (G.level.drive) drive.botCar(bot, { x: body.pos.x, z: body.pos.z, ry: body.ry });
+    G.bots.set(b.id, bot);
   }
 }
 
@@ -888,14 +901,7 @@ function physicsFor(id, body, move, act, dt, ents) {
       }
     }
   }
-  // Coin Rush pickups (server confirms)
-  if (G.level.coins && G.mode === 'round') {
-    for (const [c, k] of G.level.coins) {
-      if (G.coinPending.has(c)) continue;
-      const [x, y, z] = COIN_SPOTS[k.spot];
-      if (Math.hypot(x - body.pos.x, z - body.pos.z) < 1.1 && Math.abs(y - 0.9 - body.pos.y) < 1.6) { G.coinPending.add(c); net.send({ t: 'coin', id, c }); }
-    }
-  }
+  pickups(id, body);
   // tile drop triggers
   const g = body.ground;
   if (g && g.tile !== undefined && G.mode === 'round' && !G.sentTiles.has(g.tile)) {
@@ -940,7 +946,55 @@ const TWIST_INFO = {
 // ---------------- main loop ----------------
 const clock = new THREE.Clock();
 let menuYaw = 0;
+// Coin Rush and City Drive pickups (the server confirms them)
+function pickups(id, body) {
+  const L = G.level;
+  if (!L.coins || G.mode !== 'round') return;
+  const spots = L.spots || COIN_SPOTS, R = L.pickR || 1.1;
+  for (const [c, k] of L.coins) {
+    if (G.coinPending.has(c)) continue;
+    const [x, y, z] = spots[k.spot];
+    const r = L.drive && k.spot >= (L.dropFrom ?? Infinity) ? R + 1.6 : R;
+    if (Math.hypot(x - body.pos.x, z - body.pos.z) < r && (L.drive ? body.pos.y < 4 : Math.abs(y - 0.9 - body.pos.y) < 1.6)) { G.coinPending.add(c); net.send({ t: 'coin', id, c }); }
+  }
+}
+// everyone else's car position, for car-on-car nudges
+function otherCars(exceptId) {
+  const out = [];
+  for (const [id, a] of G.avatars) if (id !== exceptId && a.char.root.visible !== undefined && a.target && (a.target.a & 64) && !G.bots.has(id)) out.push({ x: a.char.root.position.x, y: 0, z: a.char.root.position.z });
+  for (const b of G.bots.values()) if (b.car && b.id !== exceptId && b.status === 'alive') out.push(b.car);
+  if (exceptId !== net.id && drive?.car) out.push(drive.car);
+  return out;
+}
+function driveTick(h, t, act, inRound) {
+  const live = inRound && G.myStatus === 'alive' && t >= 0;
+  const c = drive.car;
+  const ctrl = live ? input.drive() : { throttle: 0, steer: 0, brake: true, boost: false };
+  drive.stepLocal(ctrl, otherCars(net.id), h);
+  me.body.pos.x = c.x; me.body.pos.y = c.y; me.body.pos.z = c.z; me.body.ry = c.ry;
+  me.body.vel.x = c.vx; me.body.vel.z = c.vz;
+  if (act.power && live) sfx.horn();
+  for (const e of c.events) {
+    if (e === 'bump') { sfx.bump(); fx.sparks({ x: c.x, y: 0.8, z: c.z }); navigator.vibrate?.(15); }
+    else if (e === 'launch') sfx.launch();
+    else if (e === 'land') { sfx.land(); fx.dust(me.body.pos); }
+    else if (e.startsWith('air:')) { banner(`✈️ ${e.slice(4)}s air time`, 'good', 1100); }
+  }
+  c.events.length = 0;
+  if (live) pickups(net.id, me.body);
+  // bots (host only)
+  if (inRound && isHost() && t >= 0) for (const b of G.bots.values()) {
+    if (b.status !== 'alive' || !b.car) continue;
+    b.think -= h;
+    if (b.think <= 0) { b.act = G.level.botThink(b, t) || b.act; b.think = 0.08; }
+    drive.stepBot(b, b.act, otherCars(b.id), h);
+    b.car.events.length = 0;
+    b.body.pos.x = b.car.x; b.body.pos.y = b.car.y; b.body.pos.z = b.car.z; b.body.ry = b.car.ry;
+    pickups(b.id, b.body);
+  }
+}
 function simulate(h, t, act, inRound) {
+  if (drive?.on && G.mode === 'round') return driveTick(h, t, act, inRound);
   const ents = entities();
   // --- local player ---
   if (G.mode === 'hub' || (inRound && G.myStatus === 'alive') || G.mode === 'podium') {
@@ -1024,23 +1078,53 @@ function frame() {
   }
 
   const hs = Math.hypot(me.body.vel.x, me.body.vel.z);
+  if (!(drive?.on && (G.mode === 'round' || G.mode === 'results'))) {
   me.char.root.position.set(me.body.pos.x, me.body.pos.y, me.body.pos.z);
   me.char.root.rotation.y = me.body.ry;
   me.char.setStatus({ bomb: G.bomb.holders.has(net.id), shield: me.body.shieldT > 0, frozen: me.body.frozenT > 0 });
   me.char.fuseLeft = G.bomb.fuseAt ? (G.bomb.fuseAt - now) / 1000 : undefined;
   me.char.animate(dt, { grounded: me.body.onGround, diving: me.body.diving, stunned: me.body.stun > 0, speed: me.body.onGround ? hs : 0, boost: me.body.jetting || me.body.gliding || me.body.boostT > 0 });
   if (me.body.boostT > 0 || me.body.sprintT > 0) fx.trail(me.body.pos, me.body.sprintT > 0 ? '#ffe156' : '#ffffff');
+  }
   // power cooldown HUD
   {
     const P = POWERS[G.myPower || 'dash'], left = me.body.powerCd || 0, frac = left / P.cd;
     $('powerHud').querySelector('.cd').style.transform = `scaleX(${frac})`;
     $('powerHud').classList.toggle('ready', left <= 0);
     $('btnPower').querySelector('.cd').style.setProperty('--cd', `${Math.round(frac * 100)}%`);
-    show('powerHud', (G.mode === 'hub' || (G.mode === 'round' && G.myStatus === 'alive')) && !editor.isOpen);
+    show('powerHud', (G.mode === 'hub' || (G.mode === 'round' && G.myStatus === 'alive')) && !editor.isOpen && !drive?.on);
   }
 
+  // --- City Drive: everyone in cars ---
+  if (drive?.on && (G.mode === 'round' || G.mode === 'results')) {
+    const c = drive.car;
+    const meIn = G.round?.status.get(net.id) === 'alive' || G.mode === 'results';
+    if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy }, me.char, dt); else drive.hide(net.id);
+    const dots = [];
+    for (const [id, a] of G.avatars) {
+      const bot = G.bots.get(id);
+      const alive = G.round?.participants.includes(id) && G.round.status.get(id) === 'alive';
+      if (!alive) { drive.hide(id); a.char.root.visible = false; continue; }
+      let x, y, z, ry, info;
+      if (bot?.car) { const k = bot.car; x = k.x; y = k.y; z = k.z; ry = k.ry; info = { type: k.type, steer: k.steer, boosting: k.boosting, drift: k.drift }; }
+      else if (a.target) {
+        const tg = a.target, root = a.char.root, kk = 1 - Math.exp(-dt * 12);
+        const far = Math.hypot(tg.x - root.position.x, tg.z - root.position.z) > 25;
+        a.cx = far || a.cx == null ? tg.x : a.cx + (tg.x - a.cx) * kk; a.cz = far || a.cz == null ? tg.z : a.cz + (tg.z - a.cz) * kk;
+        a.cy = a.cy == null ? tg.y : a.cy + (tg.y - a.cy) * kk; a.cr = a.cr == null ? tg.ry : angleLerp(a.cr, tg.ry, kk);
+        x = a.cx; y = a.cy; z = a.cz; ry = a.cr; info = drive.info(tg.a);
+      } else { drive.hide(id); continue; }
+      drive.place(id, x, y, z, ry, info, a.char, dt);
+      a.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: 0 });
+      dots.push({ x, z, color: playerInfo(id)?.avatar?.shirtColor || '#ff4fa3' });
+    }
+    me.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: 0 });
+    drive.hud(dots);
+    setHum(G.muted ? null : c.speed, c.boosting);
+  }
   // --- avatars ---
   for (const [id, a] of G.avatars) {
+    if (drive?.on && (G.mode === 'round' || G.mode === 'results')) break;
     let visible;
     if (G.mode === 'hub') visible = !playerInfo(id)?.bot && !!a.target;
     else if (G.mode === 'round' || G.mode === 'results') visible = G.round?.participants.includes(id) && G.round.status.get(id) === 'alive';
@@ -1108,7 +1192,8 @@ function frame() {
       $('spectate').textContent = G.spectate ? `👀 Watching ${nameOf(G.spectate)}. Press F or tap to switch` : '👀 Watching';
     }
     show('spectate', !!spectating && G.mode === 'round');
-    world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
+    if (drive?.on && !spectating) { drive.camera(dt, (input.yaw - (G.lastYaw ?? input.yaw))); G.lastYaw = input.yaw; }
+    else world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
   }
 
   // --- round HUD & countdown ---
@@ -1123,10 +1208,10 @@ function frame() {
     if (G.mode === 'hub' || G.myStatus === 'alive') {
       msg.p = [me.body.pos.x, me.body.pos.y, me.body.pos.z].map(v => Math.round(v * 100) / 100);
       msg.r = Math.round(me.body.ry * 100) / 100;
-      msg.a = flagsOf(me.body);
+      msg.a = drive?.on ? carFlags(drive.car) : flagsOf(me.body);
     }
     if (G.bots.size) msg.b = [...G.bots.values()].filter(b => b.status === 'alive')
-      .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), flagsOf(b.body)]);
+      .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), b.car ? carFlags(b.car) : flagsOf(b.body)]);
     if (msg.p || msg.b) net.send(msg);
   }
 
@@ -1171,12 +1256,12 @@ function updateRoundHud(t, now) {
     danger = mine;
     const sec = Math.ceil(f);
     if (mine && sec <= 5 && sec !== G.lastTick) { G.lastTick = sec; sfx.tick(); }
-  } else if (r.game === 'coinrush' && t >= 0) {
+  } else if ((r.game === 'coinrush' || r.game === 'citydrive') && t >= 0) {
     const mine = G.scores.get(net.id) || 0;
     const sorted = [...r.participants].map(id => G.scores.get(id) || 0).sort((a, b) => b - a);
     const rank = sorted.indexOf(mine) + 1;
-    special = `🪙 ${mine} coin${mine === 1 ? '' : 's'}, rank ${rank} of ${sorted.length}`;
-    danger = r.status.get(net.id) === 'alive' && rank > r.qualify;
+    special = r.game === 'citydrive' ? `🏁 ${mine} point${mine === 1 ? '' : 's'}, P${rank} of ${sorted.length}` : `🪙 ${mine} coin${mine === 1 ? '' : 's'}, rank ${rank} of ${sorted.length}`;
+    danger = r.game === 'coinrush' && r.status.get(net.id) === 'alive' && rank > r.qualify;
   } else if (r.game === 'lava' && t >= 0) {
     const gap = me.body.pos.y - G.level.killY;
     special = G.myStatus === 'alive' ? `🌋 Lava is ${Math.max(0, gap).toFixed(1)} m below you` : '🌋 The lava keeps rising…';
@@ -1185,13 +1270,94 @@ function updateRoundHud(t, now) {
   $('special').textContent = special;
   $('special').classList.toggle('danger', danger);
   show('special', !!special);
-  if (r.type === 'score') $('roundStat').textContent = `Top ${r.qualify} qualify`;
+  if (r.type === 'score') $('roundStat').textContent = r.qualify === 1 ? 'Most points wins' : `Top ${r.qualify} qualify`;
   else if (r.type === 'race') $('roundStat').textContent = `Qualified ${st.filter(s => s === 'finished').length}/${r.qualify}`;
   else $('roundStat').textContent = `${st.filter(s => s === 'alive').length} left, ` + (r.final ? 'last one wins' : `${r.qualify} qualify`);
 }
 
 // ---------------- boot ----------------
 // wait (briefly) for the web font so name tags and signs drawn into 3D textures use it too
+initDrive();
+// ---------------- tech UI: pointer glow, ripples, live status, palette, shortcuts ----------------
+document.addEventListener('pointermove', (e) => {
+  const el = e.target.closest?.('.lit, .btn');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--mx', `${e.clientX - r.left}px`); el.style.setProperty('--my', `${e.clientY - r.top}px`);
+}, { passive: true });
+for (const el of document.querySelectorAll('.panel, .rail button, .profile, .modal-card, .lobby-card')) el.classList.add('lit');
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest?.('.btn, .play-btn');
+  if (!b) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2, rp = document.createElement('span');
+  rp.className = 'ripple'; rp.style.width = rp.style.height = d + 'px';
+  rp.style.left = (e.clientX - r.left - d / 2) + 'px'; rp.style.top = (e.clientY - r.top - d / 2) + 'px';
+  b.appendChild(rp); setTimeout(() => rp.remove(), 600);
+});
+// live status chip: players online and your ping
+const pollStats = () => fetch('/api/stats').then(r => r.json()).then(st => { G.online = st.online; }).catch(() => {});
+pollStats(); setInterval(pollStats, 15000);
+setInterval(() => {
+  const ok = !!net.id, rtt = Math.round(net.rtt || 0);
+  $('liveChip').classList.toggle('bad', !ok);
+  $('liveText').innerHTML = ok ? `<b>${Math.max(1, G.online || 0)}</b> online, <b>${rtt}</b> ms` : 'Offline';
+}, 1000);
+// command palette (Ctrl/Cmd + K)
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+$('cmdkKey').textContent = isMac ? '⌘ K' : 'Ctrl K';
+const COMMANDS = () => [
+  { i: '▶', t: `Play ${G.MODES.find(m => m.id === G.quickMode)?.name || 'Classic'}`, k: 'Enter', run: () => $('btnQuick').click() },
+  ...G.MODES.map(m => ({ i: m.icon, t: `Play ${m.name}`, s: m.desc, run: () => { G.quickMode = m.id; G.paintModes(); $('btnQuick').click(); } })),
+  { i: '➕', t: 'Create a private room', run: () => $('btnCreate').click() },
+  { i: '🎨', t: 'Edit avatar', k: 'A', run: () => $('btnAvatar').click() },
+  { i: '🎁', t: 'Claim free gift', run: () => $('btnGift').click() },
+  { i: '🪙', t: 'Ways to get coins', run: () => $('coinPill').click() },
+  { i: '📋', t: 'Daily quests', k: 'Q', run: () => $('btnQuests').click() },
+  { i: '🏆', t: 'Leaderboard', k: 'L', run: () => $('btnBoard').click() },
+  { i: '🎮', t: 'All games', k: 'G', run: () => $('btnGames').click() },
+  { i: '⚙️', t: 'Settings and themes', run: () => $('btnSettingsHome').click() },
+  { i: '👤', t: account ? 'Profile' : 'Sign in', run: () => $('profileCard').click() },
+];
+let palSel = 0, palItems = [];
+function paintPalette() {
+  const q = $('palIn').value.trim().toLowerCase();
+  const code = /^[a-z0-9]{4}$/i.test(q) ? [{ i: '🔑', t: `Join room ${q.toUpperCase()}`, run: () => { $('codeInput').value = q.toUpperCase(); $('btnJoin').click(); } }] : [];
+  palItems = [...code, ...COMMANDS().filter(c => !q || (c.t + ' ' + (c.s || '')).toLowerCase().includes(q))];
+  palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+  const ul = $('palList'); ul.innerHTML = '';
+  palItems.forEach((c, n) => {
+    const li = document.createElement('li'); li.setAttribute('role', 'option'); li.className = n === palSel ? 'on' : '';
+    li.innerHTML = `<i>${c.i}</i><span></span>${c.s ? '<small></small>' : ''}${c.k ? `<kbd>${c.k}</kbd>` : ''}`;
+    li.querySelector('span').textContent = c.t; if (c.s) li.querySelector('small').textContent = c.s;
+    li.onmouseenter = () => { palSel = n; ul.querySelectorAll('li').forEach((x, m) => x.className = m === n ? 'on' : ''); };
+    li.onclick = () => runPal(n);
+    ul.appendChild(li);
+  });
+}
+function openPalette() { if (G.mode !== 'menu' && G.mode !== 'hub') return; show('palette', true); $('palIn').value = ''; palSel = 0; paintPalette(); setTimeout(() => $('palIn').focus(), 10); }
+function closePalette() { show('palette', false); $('palIn').blur(); }
+function runPal(n) { const c = palItems[n]; closePalette(); c?.run(); }
+$('btnCmdk').onclick = openPalette;
+$('palIn').addEventListener('input', () => { palSel = 0; paintPalette(); });
+$('palIn').addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'ArrowDown') { e.preventDefault(); palSel = (palSel + 1) % Math.max(1, palItems.length); paintPalette(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); palSel = (palSel - 1 + palItems.length) % Math.max(1, palItems.length); paintPalette(); }
+  else if (e.key === 'Enter') { e.preventDefault(); runPal(palSel); }
+  else if (e.key === 'Escape') closePalette();
+});
+$('palette').addEventListener('pointerdown', (e) => { if (e.target.id === 'palette') closePalette(); });
+// home-screen shortcuts
+addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyK') { e.preventDefault(); $('palette').classList.contains('hidden') ? openPalette() : closePalette(); return; }
+  const typing = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (typing || G.mode !== 'menu' || editor.isOpen || !$('palette').classList.contains('hidden') || document.querySelector('.modal:not(.hidden)')) return;
+  if (e.key === 'ArrowRight') G.stepMode(1); else if (e.key === 'ArrowLeft') G.stepMode(-1);
+  else if (e.key === 'Enter') $('btnQuick').click();
+  else if (e.code === 'KeyA') $('btnAvatar').click(); else if (e.code === 'KeyQ') $('btnQuests').click();
+  else if (e.code === 'KeyL') $('btnBoard').click(); else if (e.code === 'KeyG') $('btnGames').click();
+});
+$('carBtn').onclick = () => drive.setType(drive.type + 1);
 window.__pvBoot?.step(70);
 await fontsReady();
 buildMenu();

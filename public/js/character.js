@@ -137,24 +137,24 @@ function nameSprite(name, { level = 0, verified = false } = {}) {
   c.width = 320; c.height = 72;
   const x = c.getContext('2d');
   const badge = level ? `Lv ${level}` : '';
-  // arcade name tag: outlined lettering, yellow level chip, no background box
-  x.font = font(400, 32, true);
+  // name tag: dark glass pill, level chip in the accent colour
+  x.font = font(700, 30, true);
   const nw = x.measureText(name).width;
-  x.font = font(400, 20, true);
-  const bw = badge ? x.measureText(badge).width + 16 : 0;
-  const total = Math.min(316, nw + (bw ? bw + 8 : 0) + (verified ? 28 : 0));
-  let cx = (320 - total) / 2;
-  x.lineJoin = 'round'; x.textBaseline = 'middle';
+  x.font = font(700, 19, true);
+  const bw = badge ? x.measureText(badge).width + 14 : 0;
+  const total = Math.min(316, nw + 26 + (bw ? bw + 8 : 0) + (verified ? 26 : 0));
+  const left = (320 - total) / 2;
+  x.fillStyle = 'rgba(10, 15, 26, 0.72)'; x.strokeStyle = 'rgba(170, 195, 255, 0.35)'; x.lineWidth = 2;
+  x.beginPath(); x.roundRect(left, 14, total, 44, 12); x.fill(); x.stroke();
+  let cx = left + 13;
+  x.textBaseline = 'middle';
   if (bw) {
-    x.fillStyle = '#ffc400'; x.strokeStyle = '#0e1b4d'; x.lineWidth = 4;
-    x.beginPath(); x.roundRect(cx, 22, bw, 28, 9); x.fill(); x.stroke();
-    x.fillStyle = '#3a2200'; x.font = font(400, 20, true); x.fillText(badge, cx + 8, 37);
-    cx += bw + 8;
+    x.fillStyle = '#5b8cff'; x.beginPath(); x.roundRect(cx - 3, 23, bw, 26, 7); x.fill();
+    x.fillStyle = '#ffffff'; x.font = font(700, 19, true); x.fillText(badge, cx + 4, 37);
+    cx += bw + 6;
   }
-  x.font = font(400, 32, true);
-  x.strokeStyle = '#0e1b4d'; x.lineWidth = 8; x.strokeText(name, cx, 37);
-  x.fillStyle = '#fff'; x.fillText(name, cx, 37);
-  cx += nw + 4;
+  x.fillStyle = '#eef2fb'; x.font = font(700, 30, true); x.fillText(name, cx, 37);
+  cx += nw + 6;
   if (verified) { x.fillStyle = '#4ea8ff'; x.beginPath(); x.arc(cx + 10, 35, 11, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(cx + 5, 35); x.lineTo(cx + 9, 40); x.lineTo(cx + 16, 30); x.stroke(); }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -440,12 +440,12 @@ function sayBubble(text) {
   const w = Math.min(380, Math.max(...lines.map(l => x.measureText(l).width)) + 40), h = lines.length * 38 + 26;
   c.width = Math.ceil(w) + 8; c.height = h + 26;
   x.font = F; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = '#ffffff'; x.strokeStyle = '#0e1b4d'; x.lineWidth = 5;
+  x.fillStyle = 'rgba(12, 18, 30, 0.88)'; x.strokeStyle = 'rgba(170, 195, 255, 0.45)'; x.lineWidth = 3;
   const r = 18, X = 4, Y = 4, W = c.width - 8, H = h - 4;
   x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r);
   x.lineTo(c.width / 2 + 12, Y + H); x.lineTo(c.width / 2, Y + H + 18); x.lineTo(c.width / 2 - 12, Y + H);
   x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); x.fill(); x.stroke();
-  x.fillStyle = '#1a1446';
+  x.fillStyle = '#eef2fb';
   lines.forEach((l, i) => x.fillText(l, c.width / 2, Y + 13 + 19 + i * 38));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));

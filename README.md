@@ -8,6 +8,17 @@ A multiplayer 3D party-game platform for the browser: walk around a hub with fri
 - `/play` is the game (`public/play.html`). `/play?mode=chaos` preselects a mode, `/play?create=1` opens a private room, and old `/?room=CODE` invite links redirect to `/play?room=CODE`.
 - `/api/stats` returns `{ online, rooms }` (the website only shows the count once 8+ people are on).
 
+## City Drive
+
+Free-roam mode (`citydrive`, its own mode on the home screen and in private rooms). A 6×6-block city at golden hour with
+lit towers, parks, a charging hub (refills boost) and stunt ramps. Traffic loops on a fixed schedule, so every client sees the
+same cars without network traffic. Coins in the lanes are worth 1 and delivery beacons 5; the server places and verifies them
+(`PICKUPS` in `server/server.js`, spots from `public/js/levels/citylayout.js`). Most points in 3 minutes wins.
+
+- Cars (`public/js/vehicle.js`): Roadster, Sedan, Crossover, Cyber Pickup. EV-inspired shapes, generic names, no logos. Paint = your shirt colour.
+- Controls: W/S drive, A/D steer, Space drift, Shift boost, Q horn, C switch car. Touch: stick to steer, Boost / Drift / 📯 / 🚗 buttons.
+- Car state rides in the existing position packets (flag bits, see `carFlags` in `public/js/drive.js`).
+
 ## Modes
 
 | Mode | Games | Extra |

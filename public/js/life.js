@@ -3,7 +3,7 @@
 // turn-by-turn directions (spoken, if you like). The city itself is in levels/city.js.
 import * as THREE from 'three';
 import * as C from './levels/citylayout.js';
-import { CARS, carOf, setFlying } from './vehicle.js';
+import { CARS, carOf, setFlying, FLY_CEIL } from './vehicle.js';
 
 const MPH = 2.237;
 const RANGE = 9000;               // metres on a full battery at normal speed
@@ -75,7 +75,7 @@ export class Life {
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
     $('lfPromptBtn').onclick = () => this.near && this.enter(this.near);
-    $('lfNavX').onclick = () => this.clearRoute();
+    $('lfNavX').onclick = () => { if (this.auto) this.toggleAuto(false); this.clearRoute(); };
     $('lfTowBtn').onclick = () => this.tow();
     $('lfTowX').onclick = () => { this.towDismissed = true; this.show('lfTow', false); };
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.onclick = () => this.tab(b.dataset.tab));
@@ -187,32 +187,134 @@ export class Life {
   }
   slabAt(x, z) { const i = C.cellOf(x), j = C.cellOf(z); if (i < 0 || j < 0 || i >= C.N || j >= C.N) return 0; if (x < C.blockLo(i) || x > C.blockHi(i) || z < C.blockLo(j) || z > C.blockHi(j)) return 0; return C.isWater(i, j) ? 0 : 0.15; }
 
-  // ---------- self-driving (every car except the Roadster) ----------
+  // ---------- self-driving: every car drives itself at full speed, stops to charge when it needs to,
+  // and the Roadster takes to the sky when flying is the quicker way ----------
   toggleAuto(on = !this.auto) {
     const c = this.drive.car;
     if (on) {
       if (this.onFoot) return this.toast('Get in your car first', 1800);
-      if (carOf(c.type).flies) return this.toast('The Roadster flies, so it has no self-driving. Press C to switch car', 2800);
       if (!this.dest || !this.path) { this.toast('🤖 Pick a destination in Maps, then turn on self-driving', 2800); this.openPhone('maps'); return; }
-      if (this.battery <= 0.01) return this.toast('🪫 Not enough battery to self-drive', 2000);
     }
-    this.auto = on; this.paintAuto();
-    this.toast(on ? `🤖 Self-driving to ${this.dest.name}. Steer or brake to take over` : '🤖 Self-driving off', 2600);
+    this.auto = on;
+    this.ap = on ? { final: { ...this.dest }, mode: null, check: 0, stuck: 0 } : null;
+    if (!on && c?.flying && c.y > 1) this.toast('🤖 Self-driving off: you\u2019re flying. Hold X to come down', 2800);
+    else this.toast(on ? `🤖 Self-driving to ${this.dest.name}. Steer or brake to take over` : '🤖 Self-driving off', 2600);
     if (on) this.say(`Self-driving engaged. Heading to ${this.dest.name}.`);
+    this.paintAuto();
   }
   paintAuto() {
-    const b = this.$('lfAuto'), c = this.drive.car, can = !this.onFoot && c && !carOf(c.type).flies;
-    b.classList.toggle('on', !!this.auto); b.style.display = can ? '' : 'none';
+    const b = this.$('lfAuto'), c = this.drive.car;
+    b.classList.toggle('on', !!this.auto); b.style.display = !this.onFoot && c ? '' : 'none';
     document.body.classList.toggle('self-driving', !!this.auto);
   }
-  // called instead of the player's controls while self-driving: follow the route in the left lane,
-  // slow for corners, keep a gap to traffic and people, and stop at the destination
-  autoCtrl(user, h) {
+  autoOff(msg) { this.auto = false; this.ap = null; this.paintAuto(); if (msg) this.toast(msg, 2800); }
+  // metres of driving left, and the battery that takes at self-driving speeds (a margin for boost and hills)
+  autoNeed(m) { return m * 1.6 / RANGE; }
+  autoRemaining(T) {
     const c = this.drive.car, pts = this.path;
-    if (!this.auto) return user;
-    if (Math.abs(user.steer) > 0.35 || user.throttle < -0.3 || user.brake) { this.toggleAuto(false); return user; }
-    if (!pts || !this.dest || this.onFoot || carOf(c.type).flies) { this.auto = false; this.paintAuto(); return { throttle: 0, steer: 0, brake: true }; }
-    // where we are along the route
+    if (this.ap.mode === 'air' || !pts) return Math.hypot(T.x - c.x, T.z - c.z) * (this.ap.mode === 'air' ? 2.6 : 1.05);   // flying fast uses far more
+    let L = 0; for (let k = Math.max(0, this.pidx || 0); k < pts.length - 1; k++) L += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+    return L;
+  }
+  autoCtrl(user, h) {
+    const c = this.drive.car, ap = this.ap, spec = carOf(c.type), TOP = spec.top / 3.6;
+    if (!this.auto || !ap) return user;
+    const BRAKE = { throttle: 0, steer: 0, brake: true, boost: false, up: false, down: false };
+    // taking over: steer or brake (on the ground), or climb / dive (in the air)
+    if (Math.abs(user.steer) > 0.35 || user.throttle < -0.3 || (!c.flying && user.brake && !user.up) || (c.flying && (user.down || (user.up && !ap.climbing)))) { this.toggleAuto(false); return user; }
+    if (this.onFoot) { this.autoOff(); return user; }
+    const steerTo = (x, z) => { let w = Math.atan2(x - c.x, z - c.z) - c.ry; w = ((w % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; return w; };
+
+    // charging in a bay: wait until there's enough for the rest of the trip, then carry on
+    if (ap.phase === 'charge') {
+      const need = Math.min(1, this.autoNeed(Math.hypot(ap.final.x - c.x, ap.final.z - c.z) * 1.35) + 0.15);
+      if (this.battery >= need || this.battery >= 0.999) {
+        ap.phase = null; ap.toCharger = null; ap.mode = null;
+        this.toast(`🔋 Charged to ${Math.round(this.battery * 100)}%. Continuing to ${ap.final.name}`, 3000);
+        this.say(`Charged. Continuing to ${ap.final.name}.`);
+        this.setDest(ap.final);
+      }
+      return BRAKE;
+    }
+    // drive into a free charging bay at the Supercharger
+    if (ap.phase === 'bay') {
+      ap.bayT += h;
+      const b = ap.bay, d = Math.hypot(b.x - c.x, b.z - c.z);
+      if (d < 1.6 || ap.bayT > 9) {
+        if (d >= 1.6) { c.x = b.x; c.z = b.z; c.ry = b.ry + Math.PI; }    // couldn't get round something: park it for you
+        c.vx = c.vz = 0; c.speed = 0; ap.phase = 'charge';
+        this.toast(`⚡ Parked at ${ap.toCharger.name}. Charging…`, 2800);
+        return BRAKE;
+      }
+      const w = steerTo(b.x, b.z), v = Math.min(4, d * 0.8);
+      return { throttle: c.speed < v ? 0.45 : 0, steer: Math.max(-1, Math.min(1, -w * 2.4)), brake: c.speed > v + 1.5, boost: false };
+    }
+
+    // where we're going
+    if (this.dest) ap.target = { ...this.destPoint(), name: this.dest.name };
+    const T = ap.target;
+    if (!T) { this.autoOff(); return BRAKE; }
+    const straight = Math.hypot(T.x - c.x, T.z - c.z);
+
+    // battery check every couple of seconds: not enough to get there? stop at the nearest Supercharger first
+    ap.check -= h;
+    if (ap.check <= 0 && this.dest && !ap.toCharger) {
+      ap.check = 2;
+      const left = this.autoRemaining(T);
+      if (this.battery < this.autoNeed(left + 400) && this.battery < 0.95) {
+        const ch = C.placesNear(c.x, c.z, 'supercharger', 1, 60)[0];
+        if (ch) {
+          ap.toCharger = ch; ap.mode = null;
+          this.toast(`🔋 Not enough charge to reach ${ap.final.name}. Stopping at ${ch.name} first`, 3600);
+          this.say(`Battery low. Stopping at ${ch.name} to charge.`);
+          this.setDest(ch); return BRAKE;
+        }
+      }
+    }
+
+    // road or sky? only the Roadster can fly; it flies when the trip is long, the roads go the long way round, or it's stuck
+    if (!ap.mode) {
+      const road = this.dest && this.path ? this.autoRemaining(T) : straight;
+      ap.mode = spec.flies && (straight > 450 || road > straight * 1.5 + 150) ? 'air' : 'road';
+      if (ap.mode === 'air') this.toast('✈️ Flying there: it\u2019s quicker than the roads', 2400);
+    }
+    if (ap.mode === 'road' && spec.flies && straight > 60) {
+      ap.stuck = c.speed < 1 && !ap.waiting ? ap.stuck + h : 0;
+      if (ap.stuck > 4) { ap.mode = 'air'; ap.stuck = 0; this.toast('✈️ Blocked in, so taking off', 2200); }
+    }
+
+    // ---- arrived (the route has finished) ----
+    if (!this.dest && !(ap.mode === 'air' && c.flying)) {
+      if (c.speed > 1.2) return BRAKE;
+      if (ap.toCharger) {
+        const st = C.stallsOf(ap.toCharger.i, ap.toCharger.j);
+        const taken = (this.players?.() || []).map(p => [p.x, p.z]);
+        const free = st.filter(s => !taken.some(([x, z]) => Math.hypot(x - s.x, z - s.z) < 2.5)).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
+        ap.bay = free[0] || st[0]; ap.bayT = 0; ap.phase = 'bay'; return BRAKE;
+      }
+      this.autoOff(`🤖 Self-driving: arrived at ${ap.final?.name || 'your destination'}`);
+      return BRAKE;
+    }
+
+    // ---- flying ----
+    if (ap.mode === 'air') {
+      if (!c.flying) { setFlying(c, true); this.drive.paintFly(); }
+      const ALT = FLY_CEIL - 12, D = straight, w = steerTo(T.x, T.z);
+      const over = D < 10;                                  // right above the spot: come straight down
+      ap.climbing = !over && c.y < ALT - 3;
+      const up = ap.climbing, down = over && c.speed < 3.5 || (!over && c.y > ALT + 3);
+      const high = c.y > ALT - 25;
+      let v = high ? Math.min(TOP * 1.15, Math.sqrt(2 * 6 * Math.max(0, D - 6))) : 3;
+      if (Math.abs(w) > 0.6) v = Math.min(v, 8);
+      const boost = high && D > 500 && Math.abs(w) < 0.15 && c.boost > 0.2 && this.battery > 0.4;
+      // touchdown
+      if (over && c.y < 0.4 && (c.ground || 0) < 0.2) { setFlying(c, false); this.drive.paintFly(); c.vx = c.vz = 0; ap.mode = 'road'; return BRAKE; }
+      return { throttle: c.speed < v ? 1 : c.speed > v + 2 ? -0.6 : 0, steer: Math.max(-1, Math.min(1, -w * 2)), brake: false, boost, up, down };
+    }
+
+    // ---- driving: follow the route in the left lane, flat out on straights ----
+    const pts = this.path;
+    if (!pts) return BRAKE;
     const seg = (i) => Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
     let bi = 0, bt = 0, bd = Infinity;
     for (let i = Math.max(0, (this.pidx || 0) - 1); i < Math.min(pts.length - 1, (this.pidx || 0) + 4); i++) {
@@ -220,33 +322,31 @@ export class Life {
       const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.z - az) * dz) / L)), d = Math.hypot(ax + dx * t - c.x, az + dz * t - c.z);
       if (d < bd) { bd = d; bi = i; bt = t; }
     }
-    // a point a little way ahead, shifted into the left-hand lane of the road it is on
-    const look = 7 + c.speed * 0.55;
+    const look = 7 + c.speed * 0.45;
     let i = bi, along = seg(bi) * bt + look;
     while (i < pts.length - 2 && along > seg(i)) { along -= seg(i); i++; }
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = seg(i) || 1, dx = (bx - ax) / L, dz = (bz - az) / L, f = Math.min(1, along / L);
     const last = i === pts.length - 2 && f > 0.6, lane = last ? 0 : C.LANE;
-    const tx = ax + (bx - ax) * f + dz * lane, tz = az + (bz - az) * f - dx * lane;
-    let want = Math.atan2(tx - c.x, tz - c.z) - c.ry; want = ((want % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
-    // speed: 30 mph on side streets, 40 on avenues, slower into corners and at the end
-    let target = C.isAve(C.nearestRoad(c.x)) || C.isAve(C.nearestRoad(c.z)) ? 17.5 : 13.4;
-    let toTurn = seg(bi) * (1 - bt);
+    const w = steerTo(ax + (bx - ax) * f + dz * lane, az + (bz - az) * f - dx * lane);
+    // the car's own top speed, braking in time for corners and the end of the trip
+    let target = TOP, toTurn = seg(bi) * (1 - bt), turnAhead = false;
     for (let k = bi + 1; k < pts.length - 1; k++) {
       const a1 = [pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]], a2 = [pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]];
       const ang = Math.abs(Math.atan2(a1[0] * a2[1] - a1[1] * a2[0], a1[0] * a2[0] + a1[1] * a2[1]));
-      if (ang > 0.4) { target = Math.min(target, 5.5 + Math.max(0, toTurn - 12) * 0.35); break; }
-      toTurn += seg(k); if (toTurn > 90) break;
+      if (ang > 0.4) { target = Math.min(target, Math.sqrt(36 + 2 * 8 * Math.max(0, toTurn - 14))); turnAhead = toTurn < 250; break; }
+      toTurn += seg(k); if (toTurn > 400) break;
     }
     let toEnd = seg(bi) * (1 - bt); for (let k = bi + 1; k < pts.length - 1; k++) toEnd += seg(k);
-    target = Math.min(target, Math.max(0, (toEnd - 6) * 0.45));
-    if (Math.abs(want) > 0.8) target = Math.min(target, 4);
-    // keep a gap: traffic, other cars and people in front
-    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), gap = 9 + c.speed * 0.9;
-    const blocked = (x, z, r = 2.4) => { const ox = x - c.x, oz = z - c.z, a = ox * fx + oz * fz, s = Math.abs(ox * fz - oz * fx); return a > 0 && a < gap && s < r; };
-    if (this.level.traffic.some(v => v.active && blocked(v.x, v.z)) || (this.players?.() || []).some(p => blocked(p.x, p.z)) || this.level.peds?.list.some(p => p.i >= 0 && blocked(p.x, p.z, 1.6))) target = 0;
-    if (toEnd < 8 && c.speed < 1) { this.auto = false; this.paintAuto(); this.toast(`🤖 Self-driving: arrived at ${this.dest?.name || 'your destination'}`, 2600); return { throttle: 0, steer: 0, brake: true }; }
+    target = Math.min(target, Math.sqrt(2 * 7 * Math.max(0, toEnd - 8)));
+    if (Math.abs(w) > 0.8) target = Math.min(target, 5);
+    // keep a safe gap: stopping distance grows with speed
+    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), gap = 10 + c.speed * c.speed / 14;
+    const blocked = (x, z, r = 2.4) => { const ox = x - c.x, oz = z - c.z, a = ox * fx + oz * fz, sd = Math.abs(ox * fz - oz * fx); return a > 0 && a < gap && sd < r; };
+    ap.waiting = this.level.traffic.some(v => v.active && blocked(v.x, v.z)) || (this.players?.() || []).some(p => blocked(p.x, p.z)) || this.level.peds?.list.some(p => p.i >= 0 && blocked(p.x, p.z, 1.6));
+    if (ap.waiting) target = 0;
     const dv = target - c.speed;
-    return { throttle: dv > 0 ? Math.min(1, dv * 0.25 + 0.2) : dv < -2 ? -0.6 : 0, steer: Math.max(-1, Math.min(1, -want * 2.4)), brake: dv < -5, boost: false };
+    const boost = !turnAhead && toTurn > 150 && toEnd > 200 && Math.abs(w) < 0.08 && dv > 0 && c.speed > 15 && this.battery > 0.15;
+    return { throttle: dv > 0 ? 1 : dv < -1.5 ? -1 : 0, steer: Math.max(-1, Math.min(1, -w * 2.4)), brake: dv < -8, boost, up: false, down: false };
   }
 
   // ---------- get in / out, go in ----------
@@ -265,7 +365,7 @@ export class Life {
       if (this.dest) this.reroute();
       return;
     }
-    if (this.auto) { this.auto = false; this.paintAuto(); }
+    if (this.auto) this.autoOff();
     if (c.speed > 3 || c.flying || c.y > 0.6) { this.toast('Stop the car first', 1500); return; }
     // step out on the kerb side (left in London)
     this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
@@ -292,7 +392,7 @@ export class Life {
   frame(dt) {
     if (!this.on) return;
     if (this.world.qualityKey !== this.q) this.applyQuality();
-    if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.auto && carOf(this.lastType).flies) { this.auto = false; this.toast('🤖 Self-driving off: the Roadster drives itself only in the sky', 2400); } this.paintAuto(); }
+    if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
     const P = this.pos(), c = this.drive.car;
     this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
     this.level.stream(P.x, P.z, 1);
@@ -778,7 +878,6 @@ export class Life {
     this.show('lfNav', true);
   }
   clearRoute(quiet) {
-    if (this.auto) { this.auto = false; this.paintAuto(); }
     this.dest = null; this.path = null; this.show('lfNav', false);
     if (this.ribbonMesh) { this.ribbonMesh.removeFromParent(); this.ribbonMesh.geometry.dispose(); this.ribbonMesh = null; }
     if (this.beacon) { this.beacon.removeFromParent(); this.beacon = null; }

@@ -196,4 +196,4 @@ tools/
 ### More City Drive features
 - **Find people:** 📱 Maps → 👥 People lists everyone in your session, friends first. Pick one for directions that follow them as they move. In the friends panel, 🧭 does the same.
 - **Job tutorials:** the first shift in each job walks you through how it works. Replay from 📱 Jobs → 🎓 How this job works.
-- **Self-driving:** every car except the Roadster. Set a destination, then press 🤖 or P. It keeps left, slows for corners, stops for traffic and people, and parks at the end. Steer or brake to take over.
+- **Self-driving:** set a destination, then press 🤖 or P. Cars drive at their top speed (boosting on long straights), keep left, brake for corners, traffic and people, and park at the end. If the battery won't reach, the car stops at the nearest Supercharger, parks in a bay, charges just enough, then carries on. The Roadster flies when it's quicker (long trips, river detours, or boxed in) and lands on the spot. Steer or brake to take over.

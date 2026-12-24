@@ -835,3 +835,4 @@ body.touch .lf-nav.hidden ~ .lf-job, body.touch .lf-job { left: calc(14px + env(
   .ph-tabs { margin-bottom: 8px; } .ph-tabs button { padding: 6px; }
   .ph-chips button { padding: 5px 9px; font-size: 12px; }
 }
+body:not(.on-foot) .lf-prompt .btn::after { content: ""; }

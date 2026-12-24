@@ -64,7 +64,7 @@ export class Life {
     const $ = this.$;
     $('lfPhone').onclick = () => this.openPhone();
     $('lfDoor').onclick = () => this.action(true);
-    $('lfPromptBtn').onclick = () => this.action();
+    $('lfPromptBtn').onclick = () => this.near && this.enter(this.near);
     $('lfNavX').onclick = () => this.clearRoute();
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.onclick = () => this.tab(b.dataset.tab));
     $('navQ').addEventListener('input', () => this.search($('navQ').value));
@@ -176,7 +176,7 @@ export class Life {
   action(doorOnly = false) {
     if (!this.on) return;
     const c = this.drive.car;
-    if (!doorOnly && this.near) return this.enter(this.near);
+    if (!doorOnly && this.onFoot && this.near) return this.enter(this.near);
     if (this.onFoot) {
       const p = this.parked; if (!p) return;
       if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.toast('Walk back to your car to get in', 1800); return; }
@@ -592,7 +592,7 @@ export class Life {
     x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '600 10px sans-serif'; x.fillText('N', S / 2, 8);
   }
   // walking camera: behind and above you, steered by mouse or finger drag
-  camera(dt) { const w = this.walker; this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), (this.input.zoom || 5.5), dt); }
+  camera(dt) { const w = this.walker; this.input.autoFollow(w.ry, w.speed || 0, dt); this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), (this.input.zoom || 5.5), dt); }
   speedLabel() { return this.onFoot ? `${(this.walker.speed * MPH).toFixed(0)}` : null; }
 }
 void carOf;

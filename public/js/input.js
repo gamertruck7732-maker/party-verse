@@ -39,8 +39,17 @@ export class Input {
     else addEventListener('touchstart', () => { if (!this.isTouch) { this.isTouch = true; this.setupTouch(canvas); } }, { once: true, passive: true });
   }
   look(dx, dy) {
+    this.lookAt = performance.now();
     this.yaw -= dx * 0.005;
     this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + dy * 0.004));
+  }
+  // Auto camera: swing round behind a character facing `ry` as it moves forward. Waits after you drag to look
+  // around, never spins when you walk towards the camera, and barely turns while you strafe.
+  autoFollow(ry, speed, dt) {
+    if (this.autoCam === false || speed < 0.6 || performance.now() - (this.lookAt || 0) < 1600) return;
+    let d = ry + Math.PI - this.yaw; d = ((d % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+    if (Math.abs(d) > 2.4) return;
+    this.yaw += d * Math.max(0, Math.cos(d)) * Math.min(1, dt * 2.4 * Math.min(1, speed / 3.5));
   }
   // Touch: a floating joystick appears where the left thumb lands; the right side swipes the camera;
   // pinch with two fingers to zoom. Buttons on the right for jump / dive / chat.

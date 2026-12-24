@@ -1242,7 +1242,10 @@ function frame() {
     show('spectate', !!spectating && G.mode === 'round');
     if (drive?.on && !spectating && life?.on && life.onFoot) { life.camera(dt); G.lastYaw = input.yaw; }
     else if (drive?.on && !spectating) { drive.camera(dt, (input.yaw - (G.lastYaw ?? input.yaw))); G.lastYaw = input.yaw; }
-    else world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
+    else {
+      if (!spectating && (G.mode === 'hub' || (inRound && G.myStatus === 'alive')) && me.body.onGround !== false) input.autoFollow(me.body.ry, hs, dt);
+      world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
+    }
   }
 
   // --- round HUD & countdown ---
@@ -1455,6 +1458,11 @@ const mic = $('btnMic');
 mic.addEventListener('pointerdown', (e) => { e.preventDefault(); mic.classList.add('down'); voice.setTalking(true); });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) mic.addEventListener(ev, () => { mic.classList.remove('down'); voice.setTalking(false); });
 // parental controls
+// camera: turns with you (default) or only when you drag
+{ const paint = () => $('camSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', (b.dataset.cam === 'on') === (input.autoCam !== false)));
+  try { input.autoCam = localStorage.getItem('pv-autocam') !== 'off'; } catch { input.autoCam = true; }
+  $('camSeg').querySelectorAll('button').forEach(b => b.onclick = () => { input.autoCam = b.dataset.cam === 'on'; try { localStorage.setItem('pv-autocam', b.dataset.cam); } catch {} paint(); sfx.click(); });
+  paint(); }
 $('btnParental').onclick = () => { show('settingsModal', false); social.openParental(); };
 $('parUnlock').onclick = () => social.checkPin();
 $('parPin').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') social.checkPin(); });

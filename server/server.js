@@ -12,11 +12,12 @@ let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
-import { CITY_SPOTS, DROP_FROM, RING_FROM } from '../public/js/levels/citylayout.js';
+import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS } from '../public/js/levels/citylayout.js';
 // games with server-placed pickups: where they can appear, how many at once, how close you must be
 const PICKUPS = {
   coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
-  citydrive: { spots: CITY_SPOTS, n: 60, near: 9, value: (s) => s >= RING_FROM ? 3 : s >= DROP_FROM ? 5 : 1, kinds: { coin: [0, DROP_FROM, 60], drop: [DROP_FROM, RING_FROM, 4], ring: [RING_FROM, CITY_SPOTS.length, 10] } },
+  // City Drive is far too big to fill: coins and sky rings appear around wherever players are
+  citydrive: { spots: CITY_SPOTS, n: 0, near: 9, value: (s) => s >= RING_FROM ? 3 : 1, kinds: { coin: [0, RING_FROM, 70], ring: [RING_FROM, RING_FROM + RING_COUNT, 14] }, nearPlayers: true },
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -123,6 +124,14 @@ class Room {
     this.send(p, this.info());
     this.broadcast({ t: 'chat', sys: true, text: `${p.name} joined` });
     if (this.state === 'lobby') this.maybeAutoStart();
+    else if (this.round && GAMES[this.round.game]?.free && !this.round.ended) {
+      // free roam: drop straight into the city
+      const r = this.round;
+      if (!r.participants.includes(p.id)) r.participants.push(p.id);
+      r.status.set(p.id, 'alive'); r.scores.set(p.id, r.scores.get(p.id) || 0); this.show?.alive.add(p.id);
+      this.send(p, this.roundIntroMsg());
+      for (const q of this.players.values()) if (q !== p) this.send(q, { t: 'joinRound', id: p.id });
+    }
     else if (this.round) this.send(p, this.roundIntroMsg()); // late joiner spectates
     this.sync();
     social?.roomChanged(p);
@@ -178,7 +187,7 @@ class Room {
     for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
     const humans = this.humans();
     if (this.fillBots) {
-      const need = Math.max(0, SHOW_SIZE - humans.length);
+      const need = Math.max(0, (this.playlist === 'citydrive' ? 3 : SHOW_SIZE) - humans.length);
       const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
       for (let i = 0; i < need; i++) {
         const id = 'b' + (nextId++);
@@ -241,10 +250,39 @@ class Room {
     const P = PICKUPS[r.game];
     if (P) { if (P.kinds) { for (const [k, [, , n]] of Object.entries(P.kinds)) for (let i = 0; i < n; i++) this.spawnCoin(k); } else for (let i = 0; i < P.n; i++) this.spawnCoin(); }
     if (r.game === 'bombtag') this.startBombWave(18);
+    if (P?.nearPlayers) this.recycleCoins();
+  }
+  // City Drive: coins left far behind everyone move to where people are now
+  recycleCoins() {
+    const r = this.round, P = r && PICKUPS[r.game];
+    if (!P || r.ended) return;
+    const ps = [...this.players.values()].filter(p => p.state && !p.bot).map(p => p.state);
+    if (ps.length) for (const [c, k] of r.coins) {
+      const sp = spotPos(k.spot); if (!sp) continue;
+      if (ps.every(s => Math.hypot(s[0] - sp[0], s[2] - sp[2]) > 650)) { r.coins.delete(c); this.broadcast({ t: 'coinGone', c }); this.spawnCoin(k.spot >= RING_FROM ? 'ring' : 'coin'); }
+    }
+    for (const [kind, [, , n]] of Object.entries(P.kinds)) { const have = [...r.coins.values()].filter(k => (k.spot >= RING_FROM) === (kind === 'ring')).length; for (let i = have; i < n; i++) this.spawnCoin(kind); }
+    this.later(8000, () => this.recycleCoins());
+  }
+  // pay a player for work in the city
+  pay(p, coins, label) {
+    if (!p || p.bot || coins <= 0) return;
+    if (p.user) { acct.bank(p.user, coins); this.send(p, { t: 'reward', coins, xp: 0, labels: [label], levelUp: 0, profile: acct.publicProfile(p.user), quiet: true }); }
+    else { p.pending = Math.min(GUEST_BANK_MAX, (p.pending || 0) + coins); this.send(p, { t: 'reward', guest: true, coins, xp: 0, labels: [label], levelUp: 0, pending: p.pending, quiet: true }); }
   }
   spawnCoin(kind = 'coin') {
     const r = this.round, P = r && PICKUPS[r.game];
     if (!P || r.ended) return;
+    if (P.nearPlayers) {
+      const used = new Set([...r.coins.values()].map(k => k.spot));
+      const ps = [...this.players.values()].filter(p => p.state && !p.bot), anchor = ps.length ? ps[Math.floor(Math.random() * ps.length)].state : [CITY_SPAWN.x, 0, CITY_SPAWN.z];
+      const spot = spotNear(kind, anchor[0], anchor[2], kind === 'ring' ? 7 : 5);
+      if (spot == null || used.has(spot)) return;
+      const c = ++r.coinSeq, value = P.value(spot);
+      r.coins.set(c, { spot, value });
+      this.broadcast({ t: 'coinSpawn', c, s: spot, v: value });
+      return;
+    }
     const used = new Set([...r.coins.values()].map(k => k.spot));
     const [lo, hi] = P.kinds ? P.kinds[kind] : [0, P.spots.length];
     const free = []; for (let i = lo; i < hi; i++) if (!used.has(i)) free.push(i);
@@ -641,6 +679,63 @@ wss.on('connection', (ws) => {
         room.quest(room.players.get(m.id), 'coins10', k.value);
         const kind = P.kinds ? Object.entries(P.kinds).find(([, [lo, hi]]) => k.spot >= lo && k.spot < hi)[0] : 'coin';
         room.later(kind === 'coin' ? 1200 : 2500, () => room.spawnCoin(kind));
+        break;
+      }
+      case 'job': {
+        // City Drive shifts: the server picks the stops and checks you actually got there
+        const r = room?.round, st = p.state;
+        if (!r || r.game !== 'citydrive' || room.state !== 'playing' || !st) return;
+        const near = (s, R) => Math.min(Math.hypot(st[0] - s.x, st[2] - s.z), Math.hypot(st[0] - s.kx, st[2] - s.kz)) < R;
+        const state = (extra = {}) => ({ t: 'jobState', active: !!p.shift, ...(p.shift ? { job: p.shift.job, stops: p.shift.stops, i: p.shift.i, earned: p.shift.earned } : {}), ...extra });
+        if (m.a === 'quit') { p.shift = null; return sendMe(state()); }
+        if (m.a === 'start') {
+          const J = JOBS[m.job]; if (!J) return;
+          const wp = workplaceOf(J.id, st[0], st[2]);
+          if (!wp || Math.min(Math.hypot(st[0] - wp.x, st[2] - wp.z), Math.hypot(st[0] - kerbOf(wp).x, st[2] - kerbOf(wp).z)) > 35) return sendMe({ t: 'jobState', err: `Go to ${wp?.name || 'your workplace'} to start a shift` });
+          const stops = []; let at = { x: wp.x, z: wp.z };
+          const stop = (h, kind, label, icon, base, per) => { const k = kerbOf(h), d = Math.hypot(h.x - at.x, h.z - at.z); at = h; return { x: h.x, z: h.z, kx: k.x, kz: k.z, side: h.side, kind, label, icon, address: h.address, district: h.district, pay: kind === 'pickup' ? 0 : Math.round(base + d / per) }; };
+          if (J.id === 'delivery') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 3, 16); if (h) stops.push(stop(h, 'drop', `Parcel for ${h.address}`, '📦', 16, 110)); }
+          else if (J.id === 'postie') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 1, 4); if (h) stops.push(stop(h, 'drop', `Letters for ${h.address}`, '✉️', 12, 45)); }
+          else for (let n = 0; n < J.stops; n++) {
+            const a = randomShopNear(at.x, at.z, 2, 9); if (!a) continue; const who = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Zara'][Math.floor(Math.random() * 10)];
+            stops.push(stop(a, 'pickup', `Pick up ${who} outside ${a.name}`, '🙋', 0, 1));
+            const b = randomShopNear(a.x, a.z, 8, 26); if (b) stops.push(stop(b, 'drop', `Drop ${who} at ${b.name}`, '🚕', 18, 85));
+          }
+          if (!stops.length) return sendMe({ t: 'jobState', err: 'No work right now. Try again in a moment' });
+          p.shift = { job: J.id, stops, i: 0, earned: 0, at: now(), from: [st[0], st[2]] };
+          return sendMe(state());
+        }
+        if (m.a === 'arrive') {
+          const s = p.shift; if (!s) return;
+          const cur = s.stops[s.i]; if (!cur || !near(cur, 16)) return;
+          if (s.job === 'postie' && (st[4] & 64)) return sendMe({ t: 'jobState', err: 'Postal workers deliver on foot. Get out of the car (E)', active: true, job: s.job, stops: s.stops, i: s.i, earned: s.earned });
+          const far = Math.hypot(cur.x - s.from[0], cur.z - s.from[1]);
+          if (now() - s.at < far / 48 * 1000) return;                                       // faster than any car could get there
+          s.i++; s.at = now(); s.from = [st[0], st[2]]; s.earned += cur.pay;
+          if (cur.pay) room.pay(p, cur.pay, `${JOBS[s.job].name}: ${cur.label}`);
+          if (s.i >= s.stops.length) {
+            const bonus = 30; s.earned += bonus; room.pay(p, bonus, 'Shift bonus');
+            const earned = s.earned; p.shift = null;
+            return sendMe({ t: 'jobState', active: false, done: true, earned, paid: cur.pay + bonus, label: 'with the shift bonus' });
+          }
+          return sendMe(state({ paid: cur.pay, label: cur.pay ? cur.label.replace(/^(Parcel|Letters) for /, 'Delivered to ').replace(/^Drop /, 'Dropped off ') : '' }));
+        }
+        break;
+      }
+      case 'spend': {
+        // buying things in City Drive shops: prices are checked here, not trusted from the client
+        const it = SHOP_ITEMS[m.cat]?.find(x => x[0] === m.item);
+        if (!it) return;
+        const [id, name, price, fx] = it;
+        if (p.user) {
+          if (p.user.coins < price) return sendMe({ t: 'spent', err: `Not enough coins: ${name} costs ${price} 🪙` });
+          p.user.coins -= price; acct.save(p.user);
+          sendMe({ t: 'spent', item: id, name, fx, price, profile: acct.publicProfile(p.user) });
+        } else {
+          if ((p.pending || 0) < price) return sendMe({ t: 'spent', err: `Not enough coins: ${name} costs ${price} 🪙. Do a shift to earn some` });
+          p.pending -= price;
+          sendMe({ t: 'spent', item: id, name, fx, price, pending: p.pending });
+        }
         break;
       }
       case 'gift': {

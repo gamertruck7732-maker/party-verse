@@ -10,14 +10,26 @@ A multiplayer 3D party-game platform for the browser: walk around a hub with fri
 
 ## City Drive
 
-Free-roam mode (`citydrive`, its own mode on the home screen and in private rooms). A 6×6-block city at golden hour with
-lit towers, parks, a charging hub (refills boost) and stunt ramps. Traffic loops on a fixed schedule, so every client sees the
-same cars without network traffic. Coins in the lanes are worth 1 and delivery beacons 5; the server places and verifies them
-(`PICKUPS` in `server/server.js`, spots from `public/js/levels/citylayout.js`). Most points in 3 minutes wins.
+Free roam for up to an hour (`citydrive`, its own mode). Players can join a running session at any time and drop straight in.
 
-- Cars (`public/js/vehicle.js`): Roadster, Sedan, Crossover, Cyber Pickup. EV-inspired shapes, generic names, no logos. Paint = your shirt colour.
-- Controls: W/S drive, A/D steer, Space drift, Shift boost, Q horn, C switch car. Touch: stick to steer, Boost / Drift / 📯 / 🚗 buttons.
-- Car state rides in the existing position packets (flag bits, see `carFlags` in `public/js/drive.js`).
+- **The city** (`public/js/levels/citylayout.js`, shared by client and server): 112 × 112 blocks, about 7.5 km across. Every 8th
+  road is a wide avenue; a river winds through the south, crossed by the avenues as bridges. 24 London-style districts decide what
+  gets built (towers in the City and Docklands, Victorian terraces in the suburbs, shops in Soho and Camden). Street names, house
+  numbers, shops, landmarks, 144 Superchargers and A* routing are all derived from fixed numbers, so everyone gets the same city.
+- **Rendering** (`public/js/levels/city.js`, textures in `citytex.js`): the city streams in 4 × 4-block chunks around you. Each chunk
+  merges its buildings, roads, pavements, trees, lamps and parked cars into one mesh per material. Procedural brick, stucco, Portland
+  stone, concrete and glass facades have colour, roughness and normal maps. A physical sky and sun (`world.setCityMode`), haze tied
+  to the streaming distance, and ambient occlusion on Ultra. Pedestrians are instanced; traffic (cars, black cabs, vans and red
+  buses) keeps left, turns at junctions and waits for you.
+- **Life** (`public/js/life.js`): battery range about 9 km (boost and flying use more); charge by parking at a Supercharger or outside
+  your home. Press E to get out and walk, or to go into shops, landmarks and workplaces. Your home and address come from your friend
+  code. The phone (M) has Maps with search and a tap-to-pin city map, Jobs and Home. Turn-by-turn directions can be spoken.
+- **Server** (`server/server.js`): coins and sky rings spawn near players and move when everyone leaves them behind. Jobs (`job`
+  message): delivery driver, taxi driver, postal worker. The server picks the stops, checks you reached each one (and weren't faster
+  than any car could be), and pays coins. Shop prices (`SHOP_ITEMS`) are checked on the server too (`spend` message).
+- Cars (`public/js/vehicle.js`): Roadster (flies), Sedan, Crossover, Cyber Pickup. EV-inspired shapes, generic names, no logos.
+- Controls: W/S drive, A/D steer, Space drift, Shift boost, Q horn, C switch car, F fly, E get in or out, M phone. On foot:
+  WASD walk, Shift run, Space jump.
 
 ## Modes
 

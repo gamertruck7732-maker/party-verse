@@ -16,6 +16,7 @@ import { Drive, carFlags } from './drive.js';
 import { CARS } from './vehicle.js';
 import { Social } from './social.js';
 import { Voice } from './voice.js';
+import { Life } from './life.js';
 import { angleLerp } from './util.js';
 import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS, REWARDS, GIFT, QUICK_CHAT, QUICK_EMOJI, levelUpReward } from './catalog.js';
 import { COIN_SPOTS } from './levels/coinspots.js';
@@ -58,8 +59,8 @@ const G = {
 };
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
 // City Drive controller (cars, chase cam, speedo, minimap)
-let drive = null, social = null, voice = null;
-const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => id === net.id ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
+let drive = null, social = null, voice = null, life = null;
+const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => id === net.id || id === 'parked' ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
 world.scene.add(me.char.root);
 const fx = new FX(world.scene, world.mobile);
 world.setQuality(currentGfx());
@@ -71,9 +72,11 @@ const nameOf = (id) => id === net.id ? myName() : (playerInfo(id)?.name || '???'
 
 // ---------------- level management ----------------
 function loadLevel(id, seed = 1) {
+  if (life?.on) life.stop();
   if (drive?.on) { drive.stop(); setHum(null); for (const a of G.avatars.values()) a.char.root.scale.setScalar(1); me.char.root.scale.setScalar(1); }
   if (G.level) G.level.dispose();
   G.level = new LEVELS[id](world.scene, seed);
+  world.setCityMode(!!G.level.city);
   G.level.id = id;
   G.level.now = () => net.serverNow();
   G.level.fx = fx;
@@ -182,7 +185,7 @@ function buildMenu() {
   // ---- mode picker for Quick Play ----
   G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'drive'; } catch { return 'drive'; } })();
   const MODES = [
-    { id: 'drive', icon: '🚗', name: 'City Drive', art: 'citydrive', desc: 'Free-roam a city at golden hour in electric cars. Grab coins and delivery beacons, launch off ramps, and take the Roadster into the sky.', short: 'Drive and fly an EV city', meta: ['Up to 16 players', 'Free roam', '4 cars', 'Roadster flies'], isNew: true },
+    { id: 'drive', icon: '🚗', name: 'City Drive', art: 'citydrive', desc: 'Live in a London-sized city. Drive electric cars with real batteries, charge at Superchargers, get out and walk, go shopping, find your own house and work shifts as a courier, cabbie or postie. The Roadster flies.', short: 'A whole city to live in', meta: ['7.5 km city', 'Walk and drive', 'Jobs and shops', 'Your own home'], isNew: true },
     { id: 'show', icon: '🏆', name: 'Party Show', art: 'gauntlet', desc: 'Eleven mini-games, a few rounds, one crown. Race, dodge and outlast everyone until one player is left.', short: 'Every mini-game', meta: ['Up to 16 players', 'Elimination', '11 games'] },
     { id: 'races', icon: '🏁', name: 'Race Rush', art: 'doordash', desc: 'Races only. Smash through the right doors, dodge hammers and hop the clouds. First across the line in the final wins.', short: 'Races only', meta: ['Up to 16 players', 'Races', '4 courses'] },
     { id: 'survival', icon: '🛡️', name: 'Survival', art: 'tiledrop', desc: 'No finish lines. Falling tiles, rising lava, sliding walls and bombs. The last one standing takes it.', short: 'Last one standing', meta: ['Up to 16 players', 'Survival', '7 arenas'] },
@@ -546,8 +549,10 @@ addEventListener('keydown', (e) => {
     const i = (+e.code.slice(5) + 9) % 10; if (QUICK_CHAT[i]) { net.send({ t: 'chat', q: i }); closeChat(); e.stopImmediatePropagation(); }
   }
   else if (e.code === 'KeyF' && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
-  else if (e.code === 'KeyC' && drive?.on) drive.setType(drive.type + 1);
-  else if (e.code === 'KeyF' && drive?.on && G.myStatus === 'alive') drive.toggleFly();
+  else if (e.code === 'KeyE' && life?.on && G.mode === 'round') life.action();
+  else if (e.code === 'KeyM' && life?.on) { if ($('phone').classList.contains('hidden')) life.openPhone(); else show('phone', false); }
+  else if (e.code === 'KeyC' && drive?.on && !life?.onFoot) drive.setType(drive.type + 1);
+  else if (e.code === 'KeyF' && drive?.on && G.myStatus === 'alive' && !life?.onFoot) drive.toggleFly();
 }, true);
 
 // ---------------- modes ----------------
@@ -602,7 +607,7 @@ function startRound(m) {
   clearBots();
   m.participants.forEach((id, i) => {
     const sp = G.level.spawn(i, n);
-    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; me.body.chanceUsed = false; G.mySpawn = sp; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; if (G.level.drive) drive.start(G.level, sp); }
+    if (id === net.id) { me.body.teleport(sp.x, sp.y, sp.z, sp.ry); me.body.bestZ = sp.z; me.body.bestNode = 0; me.body.chanceUsed = false; G.mySpawn = sp; input.yaw = sp.ry + Math.PI; input.pitch = 0.35; if (G.level.drive) drive.start(G.level, sp); if (G.level.city) life.start(G.level); }
     else snapAvatar(id, sp);
   });
   if (isHost()) adoptBots(true);
@@ -640,7 +645,7 @@ function startRound(m) {
   if (input.isTouch && innerHeight > innerWidth) { const r = $('rotate'); r.classList.remove('hidden'); r.style.animation = 'none'; void r.offsetWidth; r.style.animation = ''; setTimeout(() => r.classList.add('hidden'), 4000); }
 }
 function goalText(m) {
-  if (G.level?.drive) return 'Most points in 3 minutes wins. Coins 1, delivery beacons 5';
+  if (G.level?.drive) return 'Free roam: drive, walk, shop, work and explore. Press M for maps and jobs, E to get in or out';
   if (m.type === 'race') return m.final ? 'Race to the finish! First one wins' : `First ${m.qualify} across the line qualify`;
   return m.final ? 'Last one standing wins!' : `Survive! ${m.qualify} will qualify`;
 }
@@ -698,6 +703,7 @@ net.on('profile', (m) => {
 net.on('giftWait', (m) => { G.giftAt = Date.now() + m.wait; paintGift(); toast(`Your next free gift is ready in ${giftLeft()}.`); });
 net.on('chatSlow', (m) => addChat({ sys: true, text: m.text || 'Slow down a little, then try again.' }));
 net.on('reward', (m) => {
+  if (m.quiet) { if (m.profile) account = { ...account, ...m.profile, avatar: account?.avatar || m.profile.avatar }; if (m.guest) G.pending = m.pending; renderAccount(); return; }
   if (m.labels?.includes('Free gift')) { G.giftAt = Date.now() + GIFT.hours * 3600e3; sfx.win(); paintGift(); renderEarn(); toast(`🎁 Free gift: +${m.coins} 🪙${m.guest ? '. Sign in to keep it' : ''}`, 3200); }
   if (m.guest) { G.pending = m.pending; renderAccount(); if (!m.labels?.includes('Free gift')) setTimeout(() => toast(`+${m.coins} 🪙 ${auth.enabled ? '(sign in to keep them)' : ''}`, 3000), 1600); return; }
   if (m.labels?.includes('Free gift')) { if (m.profile) { account = { ...account, ...m.profile, avatar: account?.avatar || m.profile.avatar }; renderAccount(); editor.refresh(); } return; }
@@ -789,6 +795,8 @@ net.on('bomb', (m) => {
 });
 // ----- Coin Rush -----
 net.on('coinSpawn', (m) => G.level?.addCoin?.(m.c, m.s, m.v));
+net.on('coinGone', (m) => { G.level?.removeCoin?.(m.c); G.coinPending.delete(m.c); });
+net.on('joinRound', (m) => { const r = G.round; if (!r) return; if (!r.participants.includes(m.id)) r.participants.push(m.id); r.status.set(m.id, 'alive'); });
 net.on('coinTaken', (m) => {
   const at = G.level?.removeCoin?.(m.c);
   G.coinPending.delete(m.c);
@@ -984,8 +992,17 @@ function otherCars(exceptId) {
 function driveTick(h, t, act, inRound) {
   const live = inRound && G.myStatus === 'alive' && t >= 0;
   const c = drive.car;
+  if (life?.on && life.onFoot) {
+    if (live) life.walkStep(h, act);
+    const w = life.walker;
+    me.body.pos.x = w.x; me.body.pos.y = w.y; me.body.pos.z = w.z; me.body.ry = w.ry; me.body.vel.x = w.vx; me.body.vel.z = w.vz;
+    c.vx = c.vz = 0; c.speed = 0; c.events.length = 0;
+    if (live) pickups(net.id, me.body);
+    return driveBots(h, t, inRound);
+  }
   const ctrl = live ? input.drive() : { throttle: 0, steer: 0, brake: true, boost: false };
   drive.stepLocal(ctrl, otherCars(net.id), h);
+  if (life?.on) life.carStep(c, h);
   me.body.pos.x = c.x; me.body.pos.y = c.y; me.body.pos.z = c.z; me.body.ry = c.ry;
   me.body.vel.x = c.vx; me.body.vel.z = c.vz;
   if (act.power && live) sfx.horn();
@@ -999,6 +1016,9 @@ function driveTick(h, t, act, inRound) {
   }
   c.events.length = 0;
   if (live) pickups(net.id, me.body);
+  driveBots(h, t, inRound);
+}
+function driveBots(h, t, inRound) {
   // bots (host only)
   if (inRound && isHost() && t >= 0) for (const b of G.bots.values()) {
     if (b.status !== 'alive' || !b.car) continue;
@@ -1117,7 +1137,9 @@ function frame() {
   if (drive?.on && (G.mode === 'round' || G.mode === 'results')) {
     const c = drive.car;
     const meIn = G.round?.status.get(net.id) === 'alive' || G.mode === 'results';
-    if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy, flying: c.flying }, me.char, dt); else drive.hide(net.id);
+    const walking = life?.on && life.onFoot;
+    if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy, flying: c.flying }, walking ? null : me.char, dt); else drive.hide(net.id);
+    if (walking) { const w = life.walker; me.char.root.visible = true; me.char.root.scale.setScalar(1); me.char.root.position.set(w.x, w.y, w.z); me.char.root.rotation.y = w.ry; }
     const dots = [];
     for (const [id, a] of G.avatars) {
       const bot = G.bots.get(id);
@@ -1131,14 +1153,22 @@ function frame() {
         a.cx = far || a.cx == null ? tg.x : a.cx + (tg.x - a.cx) * kk; a.cz = far || a.cz == null ? tg.z : a.cz + (tg.z - a.cz) * kk;
         a.cy = a.cy == null ? tg.y : a.cy + (tg.y - a.cy) * kk; a.cr = a.cr == null ? tg.ry : angleLerp(a.cr, tg.ry, kk);
         x = a.cx; y = a.cy; z = a.cz; ry = a.cr; info = drive.info(tg.a);
+        if (!(tg.a & 64)) {   // out of their car, walking about
+          drive.hide(id); const root = a.char.root; root.visible = true; root.scale.setScalar(1); root.position.set(x, y, z); root.rotation.y = ry;
+          const sp = a.wx == null ? 0 : Math.hypot(x - a.wx, z - a.wz) / Math.max(dt, 1e-3); a.wx = x; a.wz = z; a.wsp = (a.wsp || 0) + (sp - (a.wsp || 0)) * Math.min(1, dt * 6);
+          a.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: a.wsp });
+          dots.push({ x, z, color: playerInfo(id)?.avatar?.shirtColor || '#ff4fa3' });
+          continue;
+        }
       } else { drive.hide(id); continue; }
       drive.place(id, x, y, z, ry, info, a.char, dt);
       a.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: 0 });
       dots.push({ x, z, color: playerInfo(id)?.avatar?.shirtColor || '#ff4fa3' });
     }
-    me.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: 0 });
+    me.char.animate(dt, walking ? { grounded: life.walker.onGround, diving: false, stunned: false, speed: life.walker.speed || 0 } : { grounded: true, diving: false, stunned: false, speed: 0 });
+    life?.frame(dt);
     drive.hud(dots);
-    setHum(G.muted ? null : c.speed, c.boosting);
+    setHum(G.muted || walking ? null : c.speed, c.boosting);
   }
   // --- avatars ---
   for (const [id, a] of G.avatars) {
@@ -1210,7 +1240,8 @@ function frame() {
       $('spectate').textContent = G.spectate ? `👀 Watching ${nameOf(G.spectate)}. Press F or tap to switch` : '👀 Watching';
     }
     show('spectate', !!spectating && G.mode === 'round');
-    if (drive?.on && !spectating) { drive.camera(dt, (input.yaw - (G.lastYaw ?? input.yaw))); G.lastYaw = input.yaw; }
+    if (drive?.on && !spectating && life?.on && life.onFoot) { life.camera(dt); G.lastYaw = input.yaw; }
+    else if (drive?.on && !spectating) { drive.camera(dt, (input.yaw - (G.lastYaw ?? input.yaw))); G.lastYaw = input.yaw; }
     else world.follow(focus, input.yaw, input.pitch, (input.zoom || 9) * (innerHeight > innerWidth ? 1.25 : 1), dt);
   }
 
@@ -1226,7 +1257,7 @@ function frame() {
     if (G.mode === 'hub' || G.myStatus === 'alive') {
       msg.p = [me.body.pos.x, me.body.pos.y, me.body.pos.z].map(v => Math.round(v * 100) / 100);
       msg.r = Math.round(me.body.ry * 100) / 100;
-      msg.a = drive?.on ? carFlags(drive.car) : flagsOf(me.body);
+      msg.a = drive?.on ? (life?.onFoot ? 1 : carFlags(drive.car)) : flagsOf(me.body);
     }
     if (G.bots.size) msg.b = [...G.bots.values()].filter(b => b.status === 'alive')
       .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), b.car ? carFlags(b.car) : flagsOf(b.body)]);
@@ -1262,8 +1293,8 @@ function updateRoundHud(t, now) {
   }
   const left = Math.max(0, (r.endAt - now) / 1000);
   const tEl = $('timer');
-  tEl.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
-  tEl.classList.toggle('low', left < 10 && t > 0);
+  if (r.game === 'citydrive') { const d = new Date(); tEl.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; tEl.classList.remove('low'); }
+  else { tEl.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; tEl.classList.toggle('low', left < 10 && t > 0); }
   const st = [...r.status.values()];
   // game-specific banner line
   let special = '', danger = false;
@@ -1278,7 +1309,7 @@ function updateRoundHud(t, now) {
     const mine = G.scores.get(net.id) || 0;
     const sorted = [...r.participants].map(id => G.scores.get(id) || 0).sort((a, b) => b - a);
     const rank = sorted.indexOf(mine) + 1;
-    special = r.game === 'citydrive' ? `🏁 ${mine} point${mine === 1 ? '' : 's'}, P${rank} of ${sorted.length}` : `🪙 ${mine} coin${mine === 1 ? '' : 's'}, rank ${rank} of ${sorted.length}`;
+    special = r.game === 'citydrive' ? (mine ? `🪙 ${mine} collected on the streets` : '') : `🪙 ${mine} coin${mine === 1 ? '' : 's'}, rank ${rank} of ${sorted.length}`;
     danger = r.game === 'coinrush' && r.status.get(net.id) === 'alive' && rank > r.qualify;
   } else if (r.game === 'lava' && t >= 0) {
     const gap = me.body.pos.y - G.level.killY;
@@ -1288,7 +1319,8 @@ function updateRoundHud(t, now) {
   $('special').textContent = special;
   $('special').classList.toggle('danger', danger);
   show('special', !!special);
-  if (r.type === 'score') $('roundStat').textContent = r.qualify === 1 ? 'Most points wins' : `Top ${r.qualify} qualify`;
+  if (r.game === 'citydrive') $('roundStat').textContent = 'Free roam';
+  else if (r.type === 'score') $('roundStat').textContent = r.qualify === 1 ? 'Most points wins' : `Top ${r.qualify} qualify`;
   else if (r.type === 'race') $('roundStat').textContent = `Qualified ${st.filter(s => s === 'finished').length}/${r.qualify}`;
   else $('roundStat').textContent = `${st.filter(s => s === 'alive').length} left, ` + (r.final ? 'last one wins' : `${r.qualify} qualify`);
 }
@@ -1388,6 +1420,14 @@ social = new Social({ net, $, show, toast, sfx, isSignedIn: () => !!account,
   playerName: () => profile.name });
 social.inRoom = () => G.mode === 'hub' || G.mode === 'round' || G.mode === 'results' || G.mode === 'podium';
 social.roomCode = () => G.room?.code;
+life = new Life({ world, $, show, toast, sfx, net, input, me, drive, getCode: () => social?.state?.code,
+  coins: () => account ? account.coins : (G.pending || 0), openAvatar: () => $('btnAvatar').click(),
+  onAccount: (m) => {
+    if (m.party) { net.send({ t: 'leave' }); setTimeout(() => { G.quickMode = 'show'; G.paintModes?.(); $('btnQuick').click(); }, 900); return; }
+    if (m.profile) { account = { ...account, ...m.profile, avatar: account?.avatar || m.profile.avatar }; } else if (m.pending != null) G.pending = m.pending;
+    renderAccount();
+  } });
+drive.life = life;
 social.onTimesUp = () => { if (G.room) net.send({ t: 'leave' }); };
 voice = new Voice({ net, toast, onChange: () => paintVoice() });
 function paintVoice() {
@@ -1456,5 +1496,5 @@ net.connect().then(async () => {
       const t0 = Date.now(), wait = () => (social.state?.code || Date.now() - t0 > 6000) ? social.fromLink(fc, qp.get('n')) : setTimeout(wait, 150);
       wait();
     } }
-  window.__pv = { G, net, me, cam: world.camera, input, world, social, voice };   // handy for debugging in the console
+  window.__pv = { G, net, me, cam: world.camera, input, world, social, voice, life, drive };   // handy for debugging in the console
 });

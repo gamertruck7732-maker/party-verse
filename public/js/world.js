@@ -5,6 +5,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 
 // Final colour grade: gentle S-curve, a touch more saturation, vignette, a hint of lens fringing and film grain.
 const GradeShader = {
@@ -125,12 +127,15 @@ export class World {
     this.sun.castShadow = P.shadow > 0;
     if (P.shadow) {
       if (this.sun.shadow.mapSize.x !== P.shadow) { this.sun.shadow.mapSize.set(P.shadow, P.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-      const sc = this.sun.shadow.camera; sc.left = -P.span; sc.right = P.span; sc.top = P.span; sc.bottom = -P.span; sc.far = 220; sc.updateProjectionMatrix();
+      const span = this.cityMode ? P.span * 1.35 : P.span;
+      const sc = this.sun.shadow.camera; sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.far = this.cityMode ? 520 : 220; sc.updateProjectionMatrix();
+      this.sun.shadow.bias = this.cityMode ? -0.0003 : -0.0005; this.sun.shadow.normalBias = this.cityMode ? 0.04 : 0;
       this.sun.shadow.radius = key === 'ultra' ? 3 : 2;
     }
     this.renderer.shadowMap.needsUpdate = true;
-    this.clouds.visible = P.clouds;
-    this.scene.fog.near = key === 'saver' ? 60 : 90; this.scene.fog.far = key === 'saver' ? 220 : key === 'ultra' ? 420 : 320;
+    this.clouds.visible = P.clouds && !this.cityMode;
+    if (this.cityMode) { const F = { ultra: [150, 740], high: [130, 615], balanced: [100, 480], saver: [60, 345] }[key]; this.scene.fog.near = F[0]; this.scene.fog.far = F[1]; }
+    else { this.scene.fog.near = key === 'saver' ? 60 : 90; this.scene.fog.far = key === 'saver' ? 220 : key === 'ultra' ? 420 : 320; }
     // reflections from the sky
     this.useEnv = P.env; this.refreshEnv();
     // post-processing chain
@@ -141,7 +146,10 @@ export class World {
       this.composer.setPixelRatio(this.renderer.getPixelRatio());
       this.composer.setSize(innerWidth, innerHeight);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      if (P.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), P.bloom, 0.55, 0.88); this.composer.addPass(this.bloom); }
+      // ambient occlusion: soft contact shadows where walls meet pavements and cars meet roads (Ultra, in the city)
+      this.ao = null;
+      if (this.cityMode && key === 'ultra') { try { this.ao = new GTAOPass(this.scene, this.camera, innerWidth, innerHeight); this.ao.blendIntensity = 0.85; this.ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 2, scale: 1 }); this.composer.addPass(this.ao); } catch (e) { this.ao = null; } }
+      if (P.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), this.cityMode ? P.bloom * 0.35 : P.bloom, 0.55, this.cityMode ? 0.95 : 0.88); this.composer.addPass(this.bloom); }
       this.composer.addPass(new OutputPass());
       if (P.grade) { this.grade = new ShaderPass(GradeShader); if (key !== 'ultra') this.grade.uniforms.fringe.value = 0; this.composer.addPass(this.grade); }
     }
@@ -157,12 +165,41 @@ export class World {
   refreshEnv() {
     if (!this.useEnv) { this.scene.environment = null; return; }
     if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    const s = new THREE.Scene(); const sky = this.sky.clone(); sky.material = this.sky.material; s.add(sky);
+    const s = new THREE.Scene(); const src = this.cityMode && this.realSky ? this.realSky : this.sky; const sky = src.clone(); sky.material = src.material; s.add(sky);
     const rt = this.pmrem.fromScene(s, 0.02, 0.1, 900);
     this.envRT?.dispose(); this.envRT = rt;
     this.scene.environment = rt.texture; this.scene.environmentIntensity = 0.7;
   }
+  // City Drive: a physical sky (Rayleigh and Mie scattering), a real sun angle, and haze into the distance
+  setCityMode(on) {
+    if (!!on === !!this.cityMode) return;
+    this.cityMode = !!on;
+    if (on) {
+      if (!this.realSky) {
+        const s = new Sky(); s.scale.setScalar(20000); s.frustumCulled = false;
+        const u = s.material.uniforms; u.turbidity.value = 4.5; u.rayleigh.value = 1.25; u.mieCoefficient.value = 0.0045; u.mieDirectionalG.value = 0.82;
+        this.realSky = s;
+      }
+      const elev = 34 * Math.PI / 180, az = 205 * Math.PI / 180;
+      this.sunDir = new THREE.Vector3(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az));
+      this.realSky.material.uniforms.sunPosition.value.copy(this.sunDir).multiplyScalar(1000);
+      this.saved = { fog: this.scene.fog.color.clone(), hemi: [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.hemi.intensity], sun: [this.sun.color.clone(), this.sun.intensity], exp: this.renderer.toneMappingExposure };
+      this.scene.add(this.realSky); this.sky.visible = false; this.clouds.visible = false;
+      this.scene.fog.color.set('#bccadb');
+      this.hemi.color.set('#cfe0f3'); this.hemi.groundColor.set('#6f675e'); this.hemi.intensity = 0.8;
+      this.sun.color.set('#fff1de'); this.sun.intensity = 3.6;
+      this.renderer.toneMappingExposure = 0.6;
+      this.camera.far = 3000;
+    } else {
+      this.realSky?.removeFromParent(); this.sky.visible = true;
+      if (this.saved) { this.scene.fog.color.copy(this.saved.fog); this.hemi.color.copy(this.saved.hemi[0]); this.hemi.groundColor.copy(this.saved.hemi[1]); this.hemi.intensity = this.saved.hemi[2]; this.sun.color.copy(this.saved.sun[0]); this.sun.intensity = this.saved.sun[1]; this.renderer.toneMappingExposure = this.saved.exp; }
+      this.camera.far = 900; this.sunDir = null;
+    }
+    this.camera.updateProjectionMatrix();
+    this.setQuality(this.quality || 'auto');
+  }
   setTheme(top, mid, bot) {
+    if (this.cityMode) return;
     this.skyUniforms.top.value.set(top); this.skyUniforms.mid.value.set(mid); this.skyUniforms.bot.value.set(bot);
     this.scene.fog.color.set(mid);
     if (this.useEnv) this.refreshEnv();
@@ -175,7 +212,8 @@ export class World {
     const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d + 1, Math.cos(yaw) * Math.cos(pitch) * d);
     this.camera.position.copy(this.camTarget).add(off);
     this.camera.lookAt(this.camTarget);
-    this.sun.position.set(target.x + 30, target.y + 60, target.z + 20);
+    if (this.sunDir) { this.sun.position.set(target.x + this.sunDir.x * 260, target.y + this.sunDir.y * 260, target.z + this.sunDir.z * 260); this.realSky?.position.copy(this.camera.position); }
+    else this.sun.position.set(target.x + 30, target.y + 60, target.z + 20);
     this.sun.target.position.set(target.x, target.y, target.z);
     void levelColliders;
   }

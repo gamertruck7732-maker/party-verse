@@ -1,0 +1,598 @@
+// City life for City Drive: the car's battery and Superchargers, getting out and walking, going into
+// shops and places, your home and address, a job with paid shifts, and a navigation assistant with
+// turn-by-turn directions (spoken, if you like). The city itself is in levels/city.js.
+import * as THREE from 'three';
+import * as C from './levels/citylayout.js';
+import { CARS, carOf, setFlying } from './vehicle.js';
+
+const MPH = 2.237;
+const RANGE = 9000;               // metres on a full battery at normal speed
+const WALK = 1.9, RUN = 4.8;      // m/s
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtDist = (m) => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 9500 ? 1 : 0)} km`;
+const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+const UI = `
+<div id="lifeHud" class="life-hud">
+  <div class="lf-where"><b id="lfStreet">…</b><span id="lfArea"></span></div>
+  <div class="lf-nav hidden" id="lfNav"><i id="lfArrow">⬆</i><div><b id="lfDist"></b><span id="lfStep"></span><small id="lfEta"></small></div><button id="lfNavX" aria-label="End route">✕</button></div>
+  <div class="lf-job hidden" id="lfJob"></div>
+  <div class="lf-prompt hidden" id="lfPrompt"><span id="lfPromptText"></span><button id="lfPromptBtn" class="btn small primary">Go in</button></div>
+  <div class="lf-btns"><button id="lfPhone" class="tbtn small" aria-label="Phone: maps, jobs, home" title="Phone (M)">📱</button><button id="lfDoor" class="tbtn small" aria-label="Get out of the car" title="Get in or out (E)">🚪</button></div>
+</div>
+<div id="phone" class="modal hidden"><div class="modal-card phone-card">
+  <button class="close" data-close="phone" aria-label="Close">✕</button>
+  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button></div>
+  <section data-pane="maps">
+    <input id="navQ" class="ph-q" placeholder="Search places, shops or districts" autocomplete="off">
+    <div class="ph-chips" id="navChips"></div>
+    <div class="ph-map"><canvas id="cityMap" width="720" height="720" aria-label="City map: tap to drop a pin"></canvas><div class="ph-zoom"><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">−</button></div></div>
+    <ol class="ph-list" id="navResults"></ol>
+    <label class="ph-voice"><input type="checkbox" id="navVoice"> Spoken directions</label>
+  </section>
+  <section data-pane="jobs" class="hidden"><div id="jobPane"></div></section>
+  <section data-pane="home" class="hidden"><div id="homePane"></div></section>
+</div></div>
+<div id="placeModal" class="modal hidden"><div class="modal-card place-card">
+  <button class="close" data-close="placeModal" aria-label="Close">✕</button>
+  <div id="placeBody"></div>
+</div></div>`;
+
+const CHIPS = [['home', '🏠 Home'], ['work', '💼 Work'], ['supercharger', '⚡ Supercharger'], ['cafe', '☕ Café'], ['supermarket', '🛒 Supermarket'], ['food', '🍕 Food'], ['clothes', '👕 Clothes'], ['landmark', '🏛️ Sights'], ['park', '🌳 Parks'], ['fun', '🎬 Fun']];
+const LANDMARK_INFO = {
+  clock: 'The great clock tower beside the river. Its four faces show the real time.', wheel: 'A giant observation wheel on the south bank. It turns slowly all day.',
+  spire: 'The tallest building in the city: a glass spire 230 metres high. The Roadster can circle the top.', cathedral: 'A grand domed cathedral at the heart of the City.',
+  palace: 'The Palace, with its golden memorial in the forecourt and the flag flying above.', museum: 'The City Museum: dinosaurs, gems and a very long queue.',
+  station: 'Central Station, with its glass train shed and red-brick clock tower.', stadium: 'Stratford Stadium, home of big matches under the white arch.',
+  power: 'The Old Power Station and its four white chimneys.', bridgeT: 'The best view of the twin-towered bridge across the river.',
+};
+const PASSENGERS = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Tom', 'Zara', 'Jack', 'Leila', 'Sam'];
+
+export class Life {
+  constructor({ world, $, show, toast, sfx, net, input, me, drive, getCode, coins, openAvatar, onAccount }) {
+    Object.assign(this, { world, $, show, toast, sfx, net, input, me, drive, getCode, coins, openAvatar, onAccount });
+    document.body.insertAdjacentHTML('beforeend', UI);
+    this.on = false; this.onFoot = false; this.walker = { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, ry: 0, onGround: true };
+    this.battery = LS.get('pv-battery', 0.9); this.job = LS.get('pv-job', null); this.moves = LS.get('pv-home-move', 0);
+    this.buffs = LS.get('pv-buffs', {}); this.visited = new Set(LS.get('pv-visited', []));
+    this.voice = LS.get('pv-nav-voice', true); this.mapZoom = 1;
+    this.path = null; this.dest = null; this.shift = null; this.warned = 1;
+    this.bind();
+  }
+  get home() { return C.homeOf(this.getCode() || 'guest', this.moves); }
+  bind() {
+    const $ = this.$;
+    $('lfPhone').onclick = () => this.openPhone();
+    $('lfDoor').onclick = () => this.action(true);
+    $('lfPromptBtn').onclick = () => this.action();
+    $('lfNavX').onclick = () => this.clearRoute();
+    document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.onclick = () => this.tab(b.dataset.tab));
+    $('navQ').addEventListener('input', () => this.search($('navQ').value));
+    $('navQ').addEventListener('keydown', (e) => e.stopPropagation());
+    $('navVoice').checked = this.voice; $('navVoice').onchange = () => { this.voice = $('navVoice').checked; LS.set('pv-nav-voice', this.voice); };
+    $('navChips').innerHTML = CHIPS.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join('');
+    $('navChips').querySelectorAll('button').forEach(b => b.onclick = () => this.chip(b.dataset.k));
+    $('mapIn').onclick = () => { this.mapZoom = Math.min(16, this.mapZoom * 2); this.drawMap(); };
+    $('mapOut').onclick = () => { this.mapZoom = Math.max(1, this.mapZoom / 2); this.drawMap(); };
+    $('cityMap').addEventListener('click', (e) => this.mapTap(e));
+    this.net.on('jobState', (m) => this.onJob(m));
+    this.net.on('spent', (m) => this.onSpent(m));
+  }
+
+  // ---------- start / stop ----------
+  start(level) {
+    this.level = level; this.on = true; this.onFoot = false; this.parked = null;
+    document.body.classList.add('life');
+    const h = this.home; level.setHome(h);
+    // start outside your front door, facing along your street
+    const k = C.kerbOf(h), c = this.drive.car;
+    if (c) { c.x = k.x; c.z = k.z; c.ry = h.side === 0 || h.side === 2 ? (h.side === 0 ? -Math.PI / 2 : Math.PI / 2) : (h.side === 1 ? Math.PI : 0); c.vx = c.vz = 0; this.drive.camYaw = c.ry + Math.PI; c.battery = this.battery; }
+    this.applyQuality();
+    level.stream(c.x, c.z, 10);
+    this.toast(`🏠 You live at ${h.address}, ${h.district}. Press M for maps and jobs, E to get out.`, 5200);
+    this.paintDoor();
+    this.drawMapBase = null;
+  }
+  // how far the city streams in, and how busy the streets are, follow the graphics setting
+  applyQuality() {
+    const q = this.q = this.world.qualityKey, L = this.level;
+    L.radius = { ultra: 650, high: 540, balanced: 420, saver: 300 }[q] || 520;
+    L.pedFrac = q === 'saver' ? 0.4 : q === 'balanced' ? 0.7 : 1;
+    L.trafficFrac = q === 'saver' ? 0.45 : q === 'balanced' ? 0.7 : 1;
+  }
+  stop() {
+    if (!this.on) return;
+    this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true);
+    document.body.classList.remove('life', 'on-foot');
+    this.show('phone', false); this.show('placeModal', false);
+    this.me.char.root.scale.setScalar(1);
+    LS.set('pv-battery', this.battery);
+  }
+
+  // ---------- per physics step ----------
+  // car: battery drain and charging. Returns nothing; changes the car in place.
+  carStep(c, h) {
+    const moved = c.speed * h;
+    let use = moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 25) / 30);
+    if (c.flying) use = use * 2.6 + h * 0.0011;
+    this.battery = Math.max(0, this.battery - use);
+    // Superchargers and your home charger
+    const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = C.kerbOf(home);
+    const atHome = Math.hypot(c.x - hk.x, c.z - hk.z) < 9;
+    c.charging = false;
+    if (c.speed < 1.5 && !c.flying && (ch || atHome) && this.battery < 1) { this.battery = Math.min(1, this.battery + h * (ch ? 0.055 : 0.02)); c.charging = ch ? 'super' : 'home'; }
+    // boost refills by itself, but an empty battery means no boost and a crawl
+    if (!c.boosting) c.boost = Math.min(1, c.boost + h * 0.1);
+    if (this.battery <= 0) {
+      c.boost = 0;
+      if (c.flying) { setFlying(c, false); this.drive.paintFly(); }
+      const sp = Math.hypot(c.vx, c.vz); if (sp > 3.5) { c.vx *= 3.5 / sp; c.vz *= 3.5 / sp; }
+    }
+    // keep out of the river (bridges are fine)
+    if (!c.flying && c.y < 1.5 && C.overWater(c.x, c.z)) {
+      if (!this.splashAt || performance.now() - this.splashAt > 1500) { this.splashAt = performance.now(); this.toast('🌊 Splash! Towed back to the bank.', 2200); this.sfx.bump?.(); }
+      const back = this.lastDry || { x: c.x, z: c.z }; c.x = back.x; c.z = back.z; c.vx = -c.vx * 0.2; c.vz = -c.vz * 0.2;
+    } else if (!c.flying) this.lastDry = { x: c.x - c.vx * 0.15, z: c.z - c.vz * 0.15 };
+    c.battery = this.battery;
+  }
+  // walking: move the avatar, collide with buildings, cars and the river
+  walkStep(h, act) {
+    const w = this.walker, inp = this.input, mv = inp.move();
+    const run = (inp.keys?.has('ShiftLeft') || inp.keys?.has('ShiftRight') || Math.hypot(mv.x, mv.z) > 0.92 && inp.touch?.active) ? 1 : 0;
+    const buff = (this.buffs.run > Date.now() ? 1.25 : 1) * (this.buffs.fit > Date.now() ? 1.15 : 1);
+    const sp = (run ? RUN : WALK) * buff;
+    const k = Math.min(1, h * 10);
+    w.vx += (mv.x * sp - w.vx) * k; w.vz += (mv.z * sp - w.vz) * k;
+    if (act.jump && w.onGround) { w.vy = 5.2; w.onGround = false; this.sfx.jump?.(); }
+    w.vy -= 18 * h;
+    let nx = w.x + w.vx * h, nz = w.z + w.vz * h;
+    if (C.overWater(nx, w.z)) nx = w.x; if (C.overWater(nx, nz)) nz = w.z;
+    const lim = C.HALF - 1; nx = Math.max(-lim, Math.min(lim, nx)); nz = Math.max(-lim, Math.min(lim, nz));
+    // buildings and parked cars: push out of boxes taller than a step
+    const r = 0.38;
+    const boxes = this.level.world.boxes, movers = this.level.world.movers;
+    let floor = this.slabAt(nx, nz);
+    for (const list of [boxes, movers]) for (const b of list) {
+      const cs = Math.cos(b.ry || 0), sn = Math.sin(b.ry || 0), lx = (nx - b.x) * cs - (nz - b.z) * sn, lz = (nx - b.x) * sn + (nz - b.z) * cs;
+      if (Math.abs(lx) > b.hx + r || Math.abs(lz) > b.hz + r) continue;
+      const top = b.top ?? 99;
+      if (w.y >= top - 0.35) { if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz) floor = Math.max(floor, top); continue; }
+      const qx = Math.max(-b.hx, Math.min(b.hx, lx)), qz = Math.max(-b.hz, Math.min(b.hz, lz));
+      let dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
+      if (d >= r) continue;
+      if (d < 1e-4) { if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) { dx = Math.sign(lx) || 1; dz = 0; } else { dx = 0; dz = Math.sign(lz) || 1; } d = 0; } else { dx /= d; dz /= d; }
+      const pen = r - d, wx = dx * cs + dz * sn, wz = -dx * sn + dz * cs;
+      nx += wx * pen; nz += wz * pen;
+    }
+    w.x = nx; w.z = nz; w.y += w.vy * h;
+    if (w.y <= floor) { if (floor - w.y < 0.5) { w.y = floor; w.vy = 0; w.onGround = true; } else { w.y = floor; w.vy = 0; w.onGround = true; } } else if (w.y > floor + 0.05) w.onGround = false;
+    const s = Math.hypot(w.vx, w.vz);
+    if (s > 0.3) { let d = Math.atan2(w.vx, w.vz) - w.ry; d = ((d % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; w.ry += d * Math.min(1, h * 12); }
+    w.speed = s;
+  }
+  slabAt(x, z) { const i = C.cellOf(x), j = C.cellOf(z); if (i < 0 || j < 0 || i >= C.N || j >= C.N) return 0; if (x < C.blockLo(i) || x > C.blockHi(i) || z < C.blockLo(j) || z > C.blockHi(j)) return 0; return C.isWater(i, j) ? 0 : 0.15; }
+
+  // ---------- get in / out, go in ----------
+  action(doorOnly = false) {
+    if (!this.on) return;
+    const c = this.drive.car;
+    if (!doorOnly && this.near) return this.enter(this.near);
+    if (this.onFoot) {
+      const p = this.parked; if (!p) return;
+      if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.toast('Walk back to your car to get in', 1800); return; }
+      this.onFoot = false; this.parked = null; this.level.extra = []; this.level.boxesAt = null;
+      c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
+      this.drive.camYaw = this.input.yaw;
+      document.body.classList.remove('on-foot'); this.paintDoor(); this.sfx.click?.();
+      if (this.dest) this.reroute();
+      return;
+    }
+    if (c.speed > 3 || c.flying || c.y > 0.6) { this.toast('Stop the car first', 1500); return; }
+    // step out on the kerb side (left in London)
+    this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
+    const lx = Math.cos(c.ry), lz = -Math.sin(c.ry);   // the car's left
+    // step out towards the nearest pavement (left side first: London kerbs)
+    let ox = c.x + lx * 1.9, oz = c.z + lz * 1.9;
+    found: for (const s of [1, -1]) for (let d = 1.9; d <= 7.5; d += 0.4) { const px = c.x + s * lx * d, pz = c.z + s * lz * d; if (this.slabAt(px, pz) > 0 && !this.level.world.boxes.some(b => Math.abs(px - b.x) < b.hx + 0.4 && Math.abs(pz - b.z) < b.hz + 0.4)) { ox = px; oz = pz; break found; } }
+    if (C.overWater(ox, oz)) { ox = c.x - lx * 1.9; oz = c.z - lz * 1.9; }
+    Object.assign(this.walker, { x: ox, y: this.slabAt(ox, oz), z: oz, vx: 0, vz: 0, vy: 0, ry: c.ry, onGround: true, speed: 0 });
+    this.onFoot = true; c.vx = c.vz = 0;
+    this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
+    this.input.yaw = this.drive.camYaw; this.input.pitch = 0.3;
+    document.body.classList.add('on-foot'); this.paintDoor(); this.sfx.click?.();
+    if (this.dest) this.reroute();
+  }
+  paintDoor() {
+    const b = this.$('lfDoor'); b.textContent = this.onFoot ? '🚗' : '🚪'; b.setAttribute('aria-label', this.onFoot ? 'Get in your car' : 'Get out of the car');
+    if (this.onFoot) { const j = this.$('btnJump'); if (j) j.textContent = 'Jump'; } else this.drive.paintFly();
+  }
+  pos() { return this.onFoot ? { x: this.walker.x, z: this.walker.z } : { x: this.drive.car.x, z: this.drive.car.z }; }
+
+  // ---------- per frame ----------
+  frame(dt) {
+    if (!this.on) return;
+    if (this.world.qualityKey !== this.q) this.applyQuality();
+    const P = this.pos(), c = this.drive.car;
+    this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
+    this.level.stream(P.x, P.z, 1);
+    this.t = (this.t || 0) + dt;
+    if (this.t > 0.25) { this.t = 0; this.slow(P); }
+    this.guide(P);
+    // HUD
+    const pct = Math.round(this.battery * 100);
+    this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
+    this.$('boostFill').style.transform = `scaleX(${this.battery.toFixed(3)})`;
+    this.$('speedo').classList.toggle('low-batt', this.battery < 0.15);
+    this.$('speedo').classList.toggle('charging', !!c.charging);
+    if (!this.onFoot && this.battery < this.warned - 0.05 && [0.2, 0.1, 0.05].some(v => this.battery < v && this.warned >= v)) {
+      this.warned = this.battery;
+      this.toast(this.battery < 0.06 ? '🪫 Battery almost empty! Tap ⚡ in Maps to find a Supercharger' : `🔋 Battery at ${pct}%. Find a Supercharger soon`, 3600);
+      if (this.battery < 0.12 && !this.dest) this.chip('supercharger', true);
+    }
+    if (this.battery > this.warned + 0.1) this.warned = Math.min(1, this.battery);
+    if (Math.random() < dt * 0.2) LS.set('pv-battery', this.battery);
+  }
+  // 4x a second: where am I, what's near, job stops
+  slow(P) {
+    const L = C.locate(P.x, P.z);
+    this.$('lfStreet').textContent = L.park || L.street; this.$('lfArea').textContent = L.district;
+    // things you can go into
+    const R = this.onFoot ? 4.5 : 9, c = this.drive.car;
+    let near = null;
+    if (this.onFoot || c.speed < 2.5) {
+      const cands = C.placesNear(P.x, P.z, null, 6, 1);
+      const h = this.home; cands.push({ ...h, kind: 'home', icon: '🏠', name: 'Your home', label: h.address, dist: Math.hypot(h.x - P.x, h.z - P.z) });
+      for (const p of cands) { const d = Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.side != null ? Math.hypot(C.kerbOf(p).x - P.x, C.kerbOf(p).z - P.z) : 1e9); if (d < R && (!near || d < near.d)) near = { ...p, d }; }
+      if (near?.kind === 'charger') near = null;     // you charge by parking, not by going in
+    }
+    this.near = near;
+    this.show('lfPrompt', !!near);
+    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : 'Go in'; }
+    // job progress
+    const s = this.shift;
+    if (s && s.stops[s.i]) {
+      const st = s.stops[s.i], d = Math.min(Math.hypot(st.x - P.x, st.z - P.z), Math.hypot(st.kx - P.x, st.kz - P.z));
+      const ok = this.shift.job === 'postie' ? this.onFoot : (this.onFoot || c.speed < 2.5);
+      if (d < 12 && ok && (!this.arriveAt || performance.now() - this.arriveAt > 1200)) { this.arriveAt = performance.now(); this.net.send({ t: 'job', a: 'arrive' }); }
+      else if (d < 12 && !ok && this.shift.job === 'postie' && (!this.hint || performance.now() - this.hint > 6000)) { this.hint = performance.now(); this.toast('✉️ Get out (E) and walk the letter to the door', 2600); }
+    }
+    this.paintJob(P);
+    // first visit to a sight
+    for (const L2 of C.LANDMARK_PLACES) if (L2.cat === 'landmark' && !this.visited.has(L2.lm) && Math.hypot(L2.x - P.x, L2.z - P.z) < 40) { this.visited.add(L2.lm); LS.set('pv-visited', [...this.visited]); this.toast(`📸 You visited ${L2.name} (${this.visited.size} of 10 sights)`, 3200); }
+  }
+
+  // ---------- places ----------
+  enter(p) {
+    const $ = this.$, body = $('placeBody');
+    let html = `<div class="pl-head"><span class="pl-ico">${p.icon}</span><div><h2>${esc(p.name)}</h2><p>${esc(p.kind === 'home' ? `${p.address}, ${p.district}` : `${p.label || ''}${p.address ? ' · ' + p.address : ''}${p.district ? ', ' + p.district : ''}`)}</p></div></div>`;
+    const items = C.SHOP_ITEMS[p.cat];
+    if (p.kind === 'home') {
+      html += `<p class="hint">Home sweet home. Park outside to charge your car from your own charger.</p>
+        <div class="pl-acts"><button class="btn primary" data-a="rest">😴 Have a rest</button><button class="btn" data-a="share">📤 Share my address</button><button class="btn" data-a="move">🚚 Move house</button></div>`;
+    } else if (p.cat === 'clothes') html += `<p class="hint">Racks of jackets, trainers and hats. Everything here goes on your avatar.</p><div class="pl-acts"><button class="btn primary" data-a="avatar">👕 Browse the clothes</button></div>`;
+    else if (p.cat === 'cardealer') html += `<p class="hint">Pick a car and drive it away. Test drives are free.</p><div class="pl-cars">${CARS.map((k, i) => `<button class="btn${i === this.drive.type ? ' primary' : ''}" data-car="${i}"><b>${esc(k.name)}</b><small>${Math.round(k.top / 1.609)} mph${k.flies ? ' · flies' : ''}</small></button>`).join('')}</div>`;
+    else if (p.cat === 'jobcentre') html += `<p class="hint">Find work in the city. Every shift pays coins.</p>${this.jobsHTML()}`;
+    else if (p.kind === 'landmark' && ['depot', 'taxi', 'post'].includes(p.cat)) {
+      const J = Object.values(C.JOBS).find(j => j.where === p.cat);
+      html += this.job === J.id ? (this.shift ? `<p class="hint">You're on shift. ${this.shift.stops.length - this.shift.i} to go.</p><div class="pl-acts"><button class="btn" data-a="quit">End shift early</button></div>` : `<p class="hint">Ready for work, ${esc(J.name.toLowerCase())}?</p><div class="pl-acts"><button class="btn primary" data-a="startShift">${J.icon} Start my shift</button></div>`)
+        : `<p class="hint">Staff only. To work here, become a ${esc(J.name.toLowerCase())} at the Job Centre or in 📱 Jobs.</p><div class="pl-acts"><button class="btn primary" data-apply="${J.id}">${J.icon} Apply now</button></div>`;
+    } else if (p.kind === 'landmark') html += `<p class="hint">${esc(LANDMARK_INFO[p.lm] || 'One of the sights of the city.')}</p><div class="pl-acts"><button class="btn primary" data-a="photo">📸 Take a photo</button></div>`;
+    if (items) html += `<div class="pl-items">${items.map(([id, name, price, fx]) => `<button class="pl-item" data-buy="${id}"><span>${esc(name)}${fx === 'run' ? '<small>Run faster for 3 min</small>' : fx === 'fit' ? '<small>Run faster for 10 min</small>' : ''}</span><b>${price} 🪙</b></button>`).join('')}</div><p class="pl-wallet">You have ${this.coins()} 🪙</p>`;
+    if (p.cat === 'arcade' || p.cat === 'cinema') html += `<p class="hint">Fancy a party game? It takes you out of the city and into a Party Show.</p><div class="pl-acts"><button class="btn" data-a="party">🏆 Play the Party Show</button></div>`;
+    body.innerHTML = html; this.place = p;
+    body.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => this.net.send({ t: 'spend', cat: p.cat, item: b.dataset.buy }));
+    body.querySelectorAll('[data-car]').forEach(b => b.onclick = () => { this.drive.setType(+b.dataset.car); this.toast(`🚗 You're driving the ${CARS[+b.dataset.car].name} now`, 2200); this.enter(p); });
+    body.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { this.apply(b.dataset.apply); this.enter(p); });
+    body.querySelectorAll('[data-a]').forEach(b => b.onclick = () => this.placeAction(b.dataset.a, p));
+    this.show('placeModal', true); this.sfx.click?.();
+  }
+  placeAction(a, p) {
+    if (a === 'avatar') { this.show('placeModal', false); this.openAvatar(); }
+    else if (a === 'photo') { this.toast(`📸 Lovely shot of ${p.name}`, 2200); this.sfx.win?.(); }
+    else if (a === 'rest') { this.buffs.fit = Date.now() + 5 * 60e3; LS.set('pv-buffs', this.buffs); this.toast('😴 You feel rested. You run faster for 5 minutes', 2600); this.show('placeModal', false); }
+    else if (a === 'share') { const h = this.home, t = `My PARTYVERSE address is ${h.address}, ${h.district}. Come round!`; navigator.clipboard?.writeText(t).then(() => this.toast('Address copied', 1800), () => this.toast(t, 4000)); }
+    else if (a === 'move') this.moveHouse();
+    else if (a === 'startShift') { this.net.send({ t: 'job', a: 'start', job: this.job }); this.show('placeModal', false); }
+    else if (a === 'quit') { this.net.send({ t: 'job', a: 'quit' }); this.show('placeModal', false); }
+    else if (a === 'party') { this.show('placeModal', false); this.onAccount?.({ party: true }); }
+  }
+  moveHouse() {
+    this.moves = (this.moves || 0) + 1; LS.set('pv-home-move', this.moves);
+    const h = this.home; this.level.setHome(h);
+    this.show('placeModal', false);
+    this.toast(`🚚 You moved to ${h.address}, ${h.district}`, 3600);
+    this.setDest({ ...h, icon: '🏠', name: 'Your new home' });
+  }
+  onSpent(m) {
+    if (m.err) return this.toast(m.err, 2200);
+    this.onAccount?.(m);
+    const now = Date.now();
+    if (m.fx === 'run') { this.buffs.run = now + 3 * 60e3; this.toast(`😋 ${m.name}. You feel full of energy: run faster for 3 minutes`, 3000); }
+    else if (m.fx === 'fit') { this.buffs.fit = now + 10 * 60e3; this.toast(`💪 Good workout! You run faster for 10 minutes`, 3000); }
+    else this.toast(`🛍️ You bought ${m.name.toLowerCase().startsWith('a') ? '' : 'a '}${m.name.toLowerCase()}`, 2400);
+    LS.set('pv-buffs', this.buffs); this.sfx.coin?.();
+    if (this.place) this.enter(this.place);
+  }
+
+  // ---------- jobs ----------
+  jobsHTML() {
+    return `<div class="jobs">${Object.values(C.JOBS).map(J => `<div class="job${this.job === J.id ? ' mine' : ''}"><span class="ji">${J.icon}</span><div><b>${J.name}</b><p>${J.desc}</p></div>${this.job === J.id ? '<em>Your job</em>' : `<button class="btn small" data-apply="${J.id}">Apply</button>`}</div>`).join('')}</div>`;
+  }
+  apply(id) {
+    this.job = id; LS.set('pv-job', id);
+    const J = C.JOBS[id], P = this.pos(), wp = C.workplaceOf(id, P.x, P.z);
+    this.toast(`🎉 You got the job! You're a ${J.name.toLowerCase()}. Head to ${wp.name} to start a shift.`, 4200);
+    this.sfx.win?.();
+    this.setDest(wp);
+  }
+  paintJobPane() {
+    const P = this.pos(), J = this.job && C.JOBS[this.job];
+    let html = '';
+    if (J) {
+      const wp = C.workplaceOf(J.id, P.x, P.z);
+      html += `<div class="pj-mine"><span class="ji">${J.icon}</span><div><b>You're a ${esc(J.name.toLowerCase())}</b><p>${this.shift ? `On shift: stop ${this.shift.i + 1} of ${this.shift.stops.length}. Earned ${this.shift.earned} 🪙 so far.` : `Your workplace: ${esc(wp.name)}, ${esc(wp.district)} (${fmtDist(Math.hypot(wp.x - P.x, wp.z - P.z))}).`}</p></div></div>
+        <div class="pl-acts">${this.shift ? '<button class="btn" data-j="quit">End shift</button>' : `<button class="btn primary" data-j="go">🧭 Go to work</button>`}</div>`;
+    }
+    html += `<h3 class="ph-h">${J ? 'Change job' : 'Choose a job'}</h3>${this.jobsHTML()}<p class="hint">Shifts pay coins for every stop, with a bonus at the end. You can also apply at the Job Centre in Soho.</p>`;
+    const el = this.$('jobPane'); el.innerHTML = html;
+    el.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { this.apply(b.dataset.apply); this.paintJobPane(); });
+    el.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { if (b.dataset.j === 'go') { this.setDest(C.workplaceOf(J.id, P.x, P.z)); this.show('phone', false); } else { this.net.send({ t: 'job', a: 'quit' }); } });
+  }
+  onJob(m) {
+    if (m.err) { this.toast(m.err, 3000); return; }
+    if (m.paid) { this.toast(`💷 +${m.paid} 🪙 ${m.label || ''}`, 2600); this.sfx.coin?.(); }
+    this.shift = m.active ? m : null;
+    if (m.done) { this.toast(`✅ Shift complete! You earned ${m.earned} 🪙 today.`, 4200); this.sfx.win?.(); this.clearRoute(true); }
+    if (this.shift) {
+      const st = this.shift.stops[this.shift.i];
+      this.setDest({ x: st.x, z: st.z, side: st.side, name: st.label, icon: st.icon, address: st.address, district: st.district, job: true });
+      if (this.shift.i === 0 && !m.paid) this.toast(`${C.JOBS[this.shift.job].icon} Shift started: ${st.label}`, 3600);
+      this.passenger(st.kind === 'pickup' ? st : null);
+    } else this.passenger(null);
+    if (!this.$('phone').classList.contains('hidden')) this.paintJobPane();
+  }
+  paintJob(P) {
+    const s = this.shift, el = this.$('lfJob');
+    this.show('lfJob', !!s);
+    if (!s) return;
+    const st = s.stops[s.i]; if (!st) return;
+    el.innerHTML = `<b>${C.JOBS[s.job].icon} ${esc(C.JOBS[s.job].name)} · ${s.i + 1} of ${s.stops.length}</b><span>${esc(st.label)}</span><small>${fmtDist(Math.hypot(st.x - P.x, st.z - P.z))} · ${st.pay ? `pays ${st.pay} 🪙` : 'pick-up'}</small>`;
+  }
+  // a waiting taxi passenger, waving at the kerb
+  passenger(st) {
+    if (this.pax) { this.pax.removeFromParent(); this.pax = null; }
+    if (!st) return;
+    const g = new THREE.Group(), m = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
+    const box = (w, h, d, c, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m(c)); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+    box(0.46, 0.62, 0.26, '#ffb020', 0, 1.42, 0); box(0.26, 0.28, 0.26, '#e0b08e', 0, 1.9, 0); box(0.36, 0.82, 0.2, '#24344f', 0, 0.56, 0);
+    const arm = box(0.13, 0.62, 0.15, '#ffb020', 0.32, 2.0, 0); this.paxArm = arm;
+    const halo = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.5, 32), new THREE.MeshBasicMaterial({ color: '#ffcc00', transparent: true, opacity: 0.7, side: THREE.DoubleSide })); halo.rotation.x = -Math.PI / 2; halo.position.y = 0.2; g.add(halo);
+    g.position.set(st.x, 0.15, st.z); this.level.add(g); this.pax = g;
+  }
+
+  // ---------- home ----------
+  paintHomePane() {
+    const h = this.home, P = this.pos();
+    this.$('homePane').innerHTML = `<div class="pj-mine"><span class="ji">🏠</span><div><b>${esc(h.address)}</b><p>${esc(h.district)} · ${fmtDist(Math.hypot(h.x - P.x, h.z - P.z))} away</p></div></div>
+      <div class="pl-acts"><button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
+      <p class="hint">Park outside your front door to charge from your home charger. Your home is picked from your friend code, so it's the same on every device and friends can visit.</p>
+      <h3 class="ph-h">Sights visited</h3><p class="hint">${this.visited.size} of 10. ${this.visited.size < 10 ? 'Tap 🏛️ Sights in Maps to find the rest.' : 'You\u2019ve seen them all!'}</p>`;
+    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'share') this.placeAction('share'); else { this.moveHouse(); this.show('phone', false); } });
+  }
+
+  // ---------- phone ----------
+  openPhone(tab = 'maps') { this.show('phone', true); this.tab(tab); }
+  tab(t) {
+    document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    document.querySelectorAll('#phone [data-pane]').forEach(s => s.classList.toggle('hidden', s.dataset.pane !== t));
+    if (t === 'maps') { this.drawMap(); if (!this.$('navResults').children.length) this.chip('supercharger', false, true); }
+    else if (t === 'jobs') this.paintJobPane(); else this.paintHomePane();
+  }
+  chip(k, go = false, quiet = false) {
+    const P = this.pos();
+    let list = [];
+    if (k === 'home') { const h = this.home; list = [{ ...h, icon: '🏠', name: 'Home', label: h.address }]; }
+    else if (k === 'work') { if (!this.job) { this.tab('jobs'); return; } list = [C.workplaceOf(this.job, P.x, P.z)]; }
+    else if (k === 'landmark') list = C.LANDMARK_PLACES.filter(p => p.cat === 'landmark');
+    else if (k === 'park') list = C.PARK_PLACES;
+    else if (k === 'food') list = ['pizza', 'chippy', 'bakery', 'icecream'].flatMap(c => C.placesNear(P.x, P.z, c, 3));
+    else if (k === 'fun') list = ['cinema', 'arcade', 'toys', 'books', 'gym'].flatMap(c => C.placesNear(P.x, P.z, c, 2));
+    else list = C.placesNear(P.x, P.z, k, 8, 60);
+    for (const p of list) p.dist = Math.hypot(p.x - P.x, p.z - P.z);
+    list.sort((a, b) => a.dist - b.dist);
+    if (go && list[0]) { this.setDest(list[0]); if (!quiet) this.toast(`🧭 Directions to ${list[0].name}`, 2200); return; }
+    this.results(list.slice(0, 10));
+  }
+  search(q) {
+    q = q.trim().toLowerCase(); if (!q) return this.results([]);
+    const P = this.pos();
+    const pool = [...C.LANDMARK_PLACES, ...C.PARK_PLACES, ...C.placesNear(P.x, P.z, null, 120, 30)];
+    for (const [name, i, j] of C.DISTRICTS) pool.push({ kind: 'district', icon: '📍', name, label: 'District', x: C.blockAt(i), z: C.roadAt(j), address: '' });
+    const seen = new Set(), out = [];
+    for (const p of pool) { const hay = `${p.name} ${p.label || ''} ${p.address || ''} ${p.district || ''} ${p.cat || ''}`.toLowerCase(); if (hay.includes(q) && !seen.has(p.id || p.name)) { seen.add(p.id || p.name); p.dist = Math.hypot(p.x - P.x, p.z - P.z); out.push(p); } }
+    out.sort((a, b) => (a.name.toLowerCase().startsWith(q) ? -1 : 0) - (b.name.toLowerCase().startsWith(q) ? -1 : 0) || a.dist - b.dist);
+    this.results(out.slice(0, 12));
+  }
+  results(list) {
+    const el = this.$('navResults');
+    el.innerHTML = list.map((p, i) => `<li><button data-i="${i}"><span class="ri">${p.icon || '📍'}</span><span class="rt"><b>${esc(p.name)}</b><small>${esc([p.label, p.address, p.district].filter(Boolean).join(' · '))}</small></span><em>${fmtDist(p.dist ?? 0)}</em></button></li>`).join('') || '<li class="empty">Nothing found. Try a shop name, a type of shop or a district.</li>';
+    el.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { this.setDest(list[+b.dataset.i]); this.show('phone', false); });
+    this.drawMap(list);
+  }
+
+  // ---------- the city map ----------
+  mapBase() {
+    if (this.drawMapBase) return this.drawMapBase;
+    const S = 1400, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const x = cv.getContext('2d'), k = S / (C.HALF * 2), P = (v) => (v + C.HALF) * k;
+    x.fillStyle = '#5b6370'; x.fillRect(0, 0, S, S);
+    const COL = { [C.K.WATER]: '#3f7fb3', [C.K.TOWER]: '#2c3340', [C.K.SHOPS]: '#353140', [C.K.FLATS]: '#30343e', [C.K.HOUSES]: '#2a2f38', [C.K.PARK]: '#3e7a44', [C.K.PLAZA]: '#3a3d44', [C.K.CHARGE]: '#a32b3a', [C.K.LANDMARK]: '#9a7a2e' };
+    for (let i = 0; i < C.N; i++) for (let j = 0; j < C.N; j++) { x.fillStyle = COL[C.kindAt(i, j)] || '#2a2f38'; x.fillRect(P(C.blockLo(i)), P(C.blockLo(j)), (C.blockHi(i) - C.blockLo(i)) * k + 0.4, (C.blockHi(j) - C.blockLo(j)) * k + 0.4); }
+    // the river covers the roads between its blocks too
+    x.fillStyle = '#3f7fb3';
+    for (let i = 0; i < C.N; i++) { const r = C.riverRow(i); x.fillRect(P(C.roadAt(i)), P(C.blockLo(r)), (C.roadAt(i + 1) - C.roadAt(i)) * k + 0.5, (C.blockHi(r + 1) - C.blockLo(r)) * k); }
+    x.fillStyle = '#8a929e';
+    for (let kk = 0; kk <= C.N; kk += 8) { const r = C.riverRow(kk); x.fillRect(P(C.roadAt(kk)) - 1.5, P(C.blockLo(r)) - 1, 3, (C.blockHi(r + 1) - C.blockLo(r)) * k + 2); }
+    x.font = '700 24px "Chakra Petch", sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(255,255,255,.85)'; x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 4;
+    for (const [name, i, j] of C.DISTRICTS) x.fillText(name, P(C.blockAt(i)), P(C.blockAt(j)));
+    this.drawMapBase = cv; return cv;
+  }
+  mapView() {
+    const P = this.pos(), cv = this.$('cityMap'), W = cv.width, span = C.HALF * 2 / this.mapZoom;
+    let cx = this.mapZoom === 1 ? 0 : P.x, cz = this.mapZoom === 1 ? 0 : P.z;
+    cx = Math.max(-C.HALF + span / 2, Math.min(C.HALF - span / 2, cx)); cz = Math.max(-C.HALF + span / 2, Math.min(C.HALF - span / 2, cz));
+    return { cx, cz, span, W, toPx: (x, z) => [(x - cx) / span * W + W / 2, (z - cz) / span * W + W / 2], toW: (px, py) => [(px - W / 2) / W * span + cx, (py - W / 2) / W * span + cz] };
+  }
+  drawMap(marks = this.marks) {
+    this.marks = marks;
+    const cv = this.$('cityMap'), x = cv.getContext('2d'), V = this.mapView(), base = this.mapBase(), S = base.width;
+    const sx = (V.cx - V.span / 2 + C.HALF) / (C.HALF * 2) * S, sy = (V.cz - V.span / 2 + C.HALF) / (C.HALF * 2) * S, sw = V.span / (C.HALF * 2) * S;
+    x.imageSmoothingEnabled = true; x.drawImage(base, sx, sy, sw, sw, 0, 0, V.W, V.W);
+    if (this.path) { x.strokeStyle = '#5b8cff'; x.lineWidth = 5; x.lineJoin = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = V.toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
+    for (const p of marks || []) { const [px, py] = V.toPx(p.x, p.z); x.font = '20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(p.icon || '📍', px, py); }
+    const h = this.home, [hx, hy] = V.toPx(h.x, h.z); x.font = '22px sans-serif'; x.fillText('🏠', hx, hy);
+    if (this.dest) { const [dx, dy] = V.toPx(this.dest.x, this.dest.z); x.font = '26px sans-serif'; x.fillText('📍', dx, dy - 10); }
+    const P = this.pos(), [px, py] = V.toPx(P.x, P.z), ry = this.onFoot ? this.walker.ry : this.drive.car.ry;
+    x.save(); x.translate(px, py); x.rotate(-ry + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#0a0f1a'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -11); x.lineTo(8, 8); x.lineTo(0, 4); x.lineTo(-8, 8); x.closePath(); x.stroke(); x.fill(); x.restore();
+  }
+  mapTap(e) {
+    const cv = this.$('cityMap'), r = cv.getBoundingClientRect(), V = this.mapView();
+    const [wx, wz] = V.toW((e.clientX - r.left) / r.width * V.W, (e.clientY - r.top) / r.height * V.W);
+    const near = C.placesNear(wx, wz, null, 1, 2)[0];
+    const p = near && near.dist < 60 ? near : { x: C.roadAt(C.nearestRoad(wx)), z: wz, icon: '📍', name: 'Dropped pin', label: C.locate(wx, wz).street, district: C.locate(wx, wz).district };
+    this.setDest(p); this.drawMap();
+    this.toast(`🧭 Directions to ${p.name}`, 1800);
+  }
+
+  // ---------- navigation ----------
+  setDest(p) {
+    if (!p) return;
+    this.dest = { x: p.x, z: p.z, side: p.side, name: p.name, icon: p.icon, address: p.address, district: p.district, job: p.job };
+    this.spoken = new Set(); this.reroute(true);
+    this.say(`Starting route to ${p.name}.`);
+  }
+  destPoint() { const d = this.dest; if (!this.onFoot && d.side != null) return C.kerbOf(d); return { x: d.x, z: d.z }; }
+  reroute(first) {
+    if (!this.dest) return;
+    const s = this.pos(), t = this.destPoint();
+    const nodes = Math.hypot(t.x - s.x, t.z - s.z) < 40 ? [] : C.route(s.x, s.z, t.x, t.z);
+    // don't double back to a junction behind you (or overshoot one past the destination)
+    const between = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz || 1, u = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L; return u > 0 && u < 1 && Math.hypot(a[0] + dx * u - p[0], a[1] + dz * u - p[1]) < 14; };
+    if (nodes.length >= 2 && between([s.x, s.z], nodes[0], nodes[1])) nodes.shift();
+    if (nodes.length >= 2 && between([t.x, t.z], nodes[nodes.length - 2], nodes[nodes.length - 1])) nodes.pop();
+    const pts = [[s.x, s.z], ...nodes, [t.x, t.z]];
+    // drop points in a straight line
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) { const a = out[out.length - 1], b = pts[i], c = pts[i + 1]; if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1) out.push(b); }
+    out.push(pts[pts.length - 1]);
+    this.path = out; this.pidx = 0; this.rerouteAt = performance.now();
+    this.ribbon(); if (!first) this.say('Rerouting.');
+    this.show('lfNav', true);
+  }
+  clearRoute(quiet) {
+    this.dest = null; this.path = null; this.show('lfNav', false);
+    if (this.ribbonMesh) { this.ribbonMesh.removeFromParent(); this.ribbonMesh.geometry.dispose(); this.ribbonMesh = null; }
+    if (this.beacon) { this.beacon.removeFromParent(); this.beacon = null; }
+    void quiet;
+  }
+  ribbon() {
+    if (this.ribbonMesh) { this.ribbonMesh.removeFromParent(); this.ribbonMesh.geometry.dispose(); }
+    const p = [], idx = [], W = this.onFoot ? 0.32 : 1.1;
+    this.path.forEach(([x, z], i) => {
+      if (i === this.path.length - 1) return;
+      const [x2, z2] = this.path[i + 1], dx = x2 - x, dz = z2 - z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * W, nz = dx / l * W, o = p.length / 3, y = this.onFoot ? 0.17 : 0.04;
+      p.push(x + nx, y, z + nz, x - nx, y, z - nz, x2 - nx, y, z2 - nz, x2 + nx, y, z2 + nz); idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx);
+    this.ribbonMesh = new THREE.Mesh(g, this.ribbonMat ||= new THREE.MeshBasicMaterial({ color: '#4f8cff', transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    this.ribbonMesh.renderOrder = 2; this.level.add(this.ribbonMesh);
+    if (!this.beacon) {
+      this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 90, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#5b8cff', transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.level.add(this.beacon);
+    }
+    const t = this.destPoint(); this.beacon.position.set(t.x, 45, t.z);
+  }
+  guide(P) {
+    if (!this.path || !this.dest) return;
+    const pts = this.path;
+    // progress along the route
+    let best = this.pidx || 0, bd = Infinity, prog = 0;
+    for (let i = Math.max(0, (this.pidx || 0) - 1); i < Math.min(pts.length - 1, (this.pidx || 0) + 6); i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((P.x - ax) * dx + (P.z - az) * dz) / L)), d = Math.hypot(ax + dx * t - P.x, az + dz * t - P.z);
+      if (d < bd) { bd = d; best = i; prog = t; }
+    }
+    this.pidx = best;
+    if (bd > (this.onFoot ? 18 : 30) && performance.now() - (this.rerouteAt || 0) > 2500) return this.reroute();
+    const seg = (i) => Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    let toEnd = seg(best) * (1 - prog); for (let i = best + 1; i < pts.length - 1; i++) toEnd += seg(i);
+    // next turn
+    let dist = seg(best) * (1 - prog), turn = null;
+    for (let i = best + 1; i < pts.length - 1; i++) {
+      const a = [pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]], b = [pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]];
+      const cr = a[0] * b[1] - a[1] * b[0], dot = a[0] * b[0] + a[1] * b[1];
+      const ang = Math.atan2(cr, dot);
+      if (Math.abs(ang) > 0.5) { const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]; turn = { i, dir: Math.abs(ang) > 2.6 ? 'u' : ang > 0 ? 'right' : 'left', street: C.locate(mid[0], mid[1]).street }; break; }
+      dist += seg(i);
+    }
+    const $ = this.$, arrive = toEnd < (this.onFoot ? 8 : 14);
+    if (arrive) {
+      const d = this.dest;
+      if (!d.job) { this.say(`You have arrived at ${d.name}.`); this.toast(`🏁 You've arrived at ${d.name}`, 2400); this.clearRoute(); }
+      else { $('lfDist').textContent = 'Here'; $('lfStep').textContent = this.shift?.job === 'postie' ? 'Walk to the front door' : this.onFoot ? 'Walk to the door' : 'Stop here'; }
+      return;
+    }
+    let step, arrow;
+    if (turn && dist < toEnd - 15) {
+      step = turn.dir === 'u' ? `Make a U-turn onto ${turn.street}` : `Turn ${turn.dir} onto ${turn.street}`;
+      arrow = turn.dir === 'left' ? '⬅' : turn.dir === 'right' ? '➡' : '⤵';
+      const key = turn.i + turn.dir;
+      if (dist < 230 && dist > 60 && !this.spoken.has(key + 'far')) { this.spoken.add(key + 'far'); this.say(`In ${Math.round(dist / 50) * 50} metres, ${step.charAt(0).toLowerCase() + step.slice(1)}.`); }
+      if (dist < (this.onFoot ? 12 : 30) && !this.spoken.has(key + 'now')) { this.spoken.add(key + 'now'); this.say(step + '.'); }
+    } else {
+      const [lx, lz] = pts[pts.length - 2], [tx, tz] = pts[pts.length - 1], d = this.dest;
+      const cr = (tx - lx) * (d.z - tz) - (tz - lz) * (d.x - tx);
+      step = `${d.name}${Math.abs(cr) > 2 ? ` on your ${cr > 0 ? 'right' : 'left'}` : ''}`; arrow = '⬆'; dist = toEnd;
+      if (dist < 120 && !this.spoken.has('end')) { this.spoken.add('end'); this.say(`Your destination is ahead${Math.abs(cr) > 2 ? `, on the ${cr > 0 ? 'right' : 'left'}` : ''}.`); }
+    }
+    const sp = this.onFoot ? 1.6 : 12;
+    $('lfArrow').textContent = arrow; $('lfDist').textContent = fmtDist(dist); $('lfStep').textContent = step;
+    $('lfEta').textContent = `${fmtDist(toEnd)} · ${Math.max(1, Math.round(toEnd / sp / 60))} min ${this.onFoot ? 'walk' : 'drive'} to ${this.dest.name}`;
+    this.beacon && (this.beacon.material.opacity = 0.16 + Math.sin(performance.now() / 300) * 0.06);
+  }
+  say(text) {
+    if (!this.voice || !('speechSynthesis' in window)) return;
+    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 1.03; const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB'); if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+  }
+
+  // ---------- minimap: the streets around you, your route and stops ----------
+  drawMini(x, cv, players) {
+    const S = cv.width, P = this.pos(), span = this.onFoot ? 170 : 300 + Math.min(220, this.drive.car.speed * 8), k = S / span;
+    const toPx = (wx, wz) => [(wx - P.x) * k + S / 2, (wz - P.z) * k + S / 2];
+    x.fillStyle = '#3e4652'; x.fillRect(0, 0, S, S);
+    const i0 = C.cellOf(P.x - span / 2) - 1, i1 = C.cellOf(P.x + span / 2) + 1, j0 = C.cellOf(P.z - span / 2) - 1, j1 = C.cellOf(P.z + span / 2) + 1;
+    const COL = { [C.K.WATER]: '#3f7fb3', [C.K.PARK]: '#3e7a44', [C.K.CHARGE]: '#a32b3a', [C.K.LANDMARK]: '#8a6c2a' };
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      if (i < 0 || j < 0 || i >= C.N || j >= C.N) continue;
+      const [a, b] = toPx(C.blockLo(i), C.blockLo(j)), [c2, d] = toPx(C.blockHi(i), C.blockHi(j));
+      x.fillStyle = COL[C.kindAt(i, j)] || '#1d222b'; x.fillRect(a, b, c2 - a, d - b);
+    }
+    for (let i = i0; i <= i1; i++) { if (i < 0 || i >= C.N) continue; const r = C.riverRow(i); for (const j of [r, r + 1]) for (const k2 of [i, i + 1]) if (!C.vSeg(k2, j)) { const [a, b] = toPx(C.roadAt(k2) - C.roadW(k2) / 2, C.blockLo(j)), [c2, d] = toPx(C.roadAt(k2) + C.roadW(k2) / 2, C.blockHi(j)); x.fillStyle = '#3f7fb3'; x.fillRect(a, b, c2 - a, d - b); } for (const m of [r + 1]) if (!C.hSeg(m, i)) { const [a, b] = toPx(C.blockLo(i) - 8, C.roadAt(m) - 8), [c2, d] = toPx(C.blockHi(i) + 8, C.roadAt(m) + 8); x.fillStyle = '#3f7fb3'; x.fillRect(a, b, c2 - a, d - b); } }
+    if (this.path) { x.strokeStyle = '#6ea0ff'; x.lineWidth = 4; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
+    for (const c of this.level.coins.values()) { const p = C.spotPos(c.spot); if (!p) continue; const [px, py] = toPx(p[0], p[2]); if (px < 0 || py < 0 || px > S || py > S) continue; x.fillStyle = c.ring ? '#c58bff' : '#ffd23f'; x.beginPath(); x.arc(px, py, c.ring ? 3 : 1.6, 0, 7); x.fill(); }
+    x.fillStyle = '#9aa3ad'; for (const t of this.level.traffic) if (t.active) { const [px, py] = toPx(t.x, t.z); x.fillRect(px - 1.5, py - 1.5, 3, 3); }
+    for (const p of players) { const [px, py] = toPx(p.x, p.z); x.fillStyle = p.color; x.beginPath(); x.arc(px, py, 3.2, 0, 7); x.fill(); }
+    const h = this.home, [hx, hy] = toPx(h.x, h.z); x.font = '13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (hx > -8 && hy > -8 && hx < S + 8 && hy < S + 8) x.fillText('🏠', hx, hy);
+    if (this.parked) { const [px, py] = toPx(this.parked.x, this.parked.z); x.fillText('🚗', px, py); }
+    if (this.dest) { let [dx, dy] = toPx(this.dest.x, this.dest.z); dx = Math.max(8, Math.min(S - 8, dx)); dy = Math.max(8, Math.min(S - 8, dy)); x.fillText('📍', dx, dy); }
+    const ry = this.onFoot ? this.walker.ry : this.drive.car.ry;
+    x.save(); x.translate(S / 2, S / 2); x.rotate(-ry + Math.PI); x.fillStyle = '#ffffff'; x.strokeStyle = '#0d1422'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2.5); x.lineTo(-5, 5); x.closePath(); x.stroke(); x.fill(); x.restore();
+    x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '600 10px sans-serif'; x.fillText('N', S / 2, 8);
+  }
+  // walking camera: behind and above you, steered by mouse or finger drag
+  camera(dt) { const w = this.walker; this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), (this.input.zoom || 5.5), dt); }
+  speedLabel() { return this.onFoot ? `${(this.walker.speed * MPH).toFixed(0)}` : null; }
+}
+void carOf;

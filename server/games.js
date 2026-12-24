@@ -14,7 +14,7 @@ export const GAMES = {
   doordash: { id: 'doordash', name: 'Door Dash',     type: 'race',     duration: 110, final: false },
   hammerhill: { id: 'hammerhill', name: 'Hammer Hill', type: 'race',   duration: 130, final: false },
   blockparty: { id: 'blockparty', name: 'Block Party', type: 'survival', duration: 100, final: true },
-  citydrive: { id: 'citydrive', name: 'City Drive', type: 'score', duration: 180, final: true, solo: true },   // its own mode, never in a show
+  citydrive: { id: 'citydrive', name: 'City Drive', type: 'score', duration: 3600, final: true, solo: true, free: true },   // free roam for an hour; you can join any time   // its own mode, never in a show
 };
 
 export const OPENERS = ['gauntlet', 'skyhop', 'coinrush', 'doordash', 'hammerhill'];

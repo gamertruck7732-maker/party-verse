@@ -1,6 +1,5 @@
 // City Drive client: your car, bots' cars, everyone else's cars, the chase cam, speedometer and minimap.
 import { CARS, carOf, newCar, stepCar, pushCars, buildCar, animateCar, setFlying } from './vehicle.js';
-import { BLOCKS, HALF, roadAt, ROAD, CITY_SPOTS, DROP_FROM, RING_FROM } from './levels/citylayout.js';
 
 const MPH = 2.237;
 // network: car info rides in the state flags (bit 6 driving, bits 8-9 type, 10-13 steer, 14 boost, 15 drift)
@@ -130,40 +129,12 @@ export class Drive {
   hud(players) {
     const c = this.car, $ = this.$;
     $('speedNum').textContent = Math.round(c.speed * MPH);
-    $('boostFill').style.transform = `scaleX(${c.boost.toFixed(3)})`;
     $('speedo').classList.toggle('boosting', c.boosting);
-    $('speedo').classList.toggle('charging', !!c.charging);
-    $('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up` : c.charging ? '⚡ Charging' : c.boost < 0.15 ? 'Low boost: charge at ⚡ hub' : '';
     $('speedo').classList.toggle('flying', !!c.flying);
     this.drawMini(players);
   }
   drawMini(players) {
     const cv = this.mini, x = this.mctx; if (!cv || !x) return;
-    const S = cv.width, k = S / (HALF * 2), P = (v) => (v + HALF) * k;
-    if (!this.baseMap) {
-      // roads drawn once
-      const b = document.createElement('canvas'); b.width = b.height = S; const g = b.getContext('2d');
-      g.fillStyle = '#0d1422'; g.fillRect(0, 0, S, S);
-      g.fillStyle = '#28354d';
-      for (let n = 0; n <= BLOCKS; n++) { const r = P(roadAt(n)) - ROAD * k / 2; g.fillRect(r, 0, ROAD * k, S); g.fillRect(0, r, S, ROAD * k); }
-      const hub = this.level.hub; if (hub) { g.fillStyle = '#ff334488'; g.fillRect(P(hub.x - hub.hx), P(hub.z - hub.hz), hub.hx * 2 * k, hub.hz * 2 * k); }
-      this.baseMap = b;
-    }
-    x.drawImage(this.baseMap, 0, 0);
-    for (const k2 of this.level.coins.values()) {
-      const [px, , pz] = CITY_SPOTS[k2.spot], ring = k2.spot >= RING_FROM, drop = !ring && k2.spot >= DROP_FROM;
-      x.fillStyle = ring ? '#c58bff' : drop ? '#57d8ff' : '#ffd23f';
-      if (ring) { x.strokeStyle = '#c58bff'; x.lineWidth = 1.5; x.beginPath(); x.arc(P(px), P(pz), 3.2, 0, 7); x.stroke(); continue; }
-      x.beginPath(); x.arc(P(px), P(pz), drop ? 3.6 : 1.4, 0, 7); x.fill();
-    }
-    x.fillStyle = '#6b778a';
-    for (const t of this.level.traffic) x.fillRect(P(t.col.x) - 1.5, P(t.col.z) - 1.5, 3, 3);
-    for (const p of players) { x.fillStyle = p.color; x.beginPath(); x.arc(P(p.x), P(p.z), 3, 0, 7); x.fill(); }
-    // you: an arrow
-    const c = this.car;
-    x.save(); x.translate(P(c.x), P(c.z)); x.rotate(-c.ry + Math.PI);
-    x.fillStyle = '#ffffff'; x.strokeStyle = '#0d1422'; x.lineWidth = 2;
-    x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2.5); x.lineTo(-5, 5); x.closePath(); x.stroke(); x.fill();
-    x.restore();
+    if (this.life?.on) return this.life.drawMini(x, cv, players);
   }
 }

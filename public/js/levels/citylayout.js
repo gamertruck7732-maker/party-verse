@@ -439,3 +439,52 @@ for (let n = 0; n < 40; n++) {
   if (!vSeg(k, b) || isBridge(k, b)) continue;
   RAMPS.push({ x: roadAt(k) + (hash(n, 3, 77) < 0.5 ? 5 : -5), z: along, ry: hash(n, 4, 77) < 0.5 ? 0 : Math.PI });
 }
+
+// ---------- address search ----------
+// every street name in the city, with the block sides that face it
+let STREETS = null;
+function streetIndex() {
+  if (STREETS) return STREETS;
+  STREETS = new Map();
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    if (isWater(i, j)) continue;
+    const names = [streetNameOf('ew', j, i), streetNameOf('ns', i + 1, j), streetNameOf('ew', j + 1, i), streetNameOf('ns', i, j)];
+    names.forEach((name, side) => { const key = name.toLowerCase(); let e = STREETS.get(key); if (!e) { e = { name, list: [] }; STREETS.set(key, e); } e.list.push([i, j, side]); });
+  }
+  return STREETS;
+}
+// a point on the street a block side faces
+function streetPoint(i, j, side) {
+  if (side === 0) return { x: blockAt(i), z: roadAt(j) };
+  if (side === 2) return { x: blockAt(i), z: roadAt(j + 1) };
+  if (side === 1) return { x: roadAt(i + 1), z: blockAt(j) };
+  return { x: roadAt(i), z: blockAt(j) };
+}
+// "372 Regent Walk", "372 regent walk, hackney" or just "Regent Walk"
+export function searchAddress(q, max = 12) {
+  q = String(q || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/\./g, '');
+  const ABBR = { st: 'street', rd: 'road', ln: 'lane', pl: 'place', cres: 'crescent', gdns: 'gardens', tce: 'terrace', terr: 'terrace', sq: 'square', wy: 'way' };
+  q = q.replace(/\b(st|rd|ln|pl|cres|gdns|tce|terr|sq|wy)\b(?=\s*(,|$))/g, (w) => ABBR[w]);
+  const [main, area] = q.split(',').map(s => s.trim());
+  const m = /^(\d+)[a-z]?\s+(.+)$/.exec(main || '');
+  const num = m ? +m[1] : null, st = (m ? m[2] : main || '').replace(/^no\.?\s*/, '');
+  if (st.length < 3) return [];
+  const homes = [], streets = [];
+  for (const [key, { name, list }] of streetIndex()) {
+    if (!key.includes(st)) continue;
+    const here = area ? list.filter(([i, j]) => districtAt(i, j)[0].toLowerCase().includes(area)) : list;
+    if (!here.length) continue;
+    if (num != null) for (const [i, j, side] of here) {
+      for (const p of [...housesOf(i, j), ...shopsOf(i, j)]) {
+        if (p.side !== side || p.num !== num || p.street !== name) continue;
+        homes.push(p.kind === 'house' ? { ...p, icon: '🏡', name: p.address, label: 'House' } : { ...p, label: `${p.label} · ${p.address}` });
+      }
+    }
+    // one result per stretch of the street in each district
+    const byD = new Map();
+    for (const e of here) { const d = districtAt(e[0], e[1])[0]; if (!byD.has(d)) byD.set(d, []); byD.get(d).push(e); }
+    for (const [d, es] of byD) { const [i, j, side] = es[Math.floor(es.length / 2)]; streets.push({ kind: 'street', id: `st${key}${d}`, icon: '🛣️', name, label: 'Street', district: d, address: '', ...streetPoint(i, j, side), exact: key === st }); }
+  }
+  streets.sort((a, b) => b.exact - a.exact);
+  return [...homes, ...streets].slice(0, max);
+}

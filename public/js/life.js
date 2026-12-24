@@ -24,7 +24,7 @@ const UI = `
   <button class="close" data-close="phone" aria-label="Close">✕</button>
   <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button></div>
   <section data-pane="maps">
-    <input id="navQ" class="ph-q" placeholder="Search places, shops or districts" autocomplete="off">
+    <input id="navQ" class="ph-q" placeholder="Search places, addresses, streets or districts" autocomplete="off">
     <div class="ph-chips" id="navChips"></div>
     <div class="ph-map"><canvas id="cityMap" width="720" height="720" aria-label="City map: tap to drop a pin"></canvas><div class="ph-zoom"><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">−</button></div></div>
     <ol class="ph-list" id="navResults"></ol>
@@ -409,13 +409,18 @@ export class Life {
     const pool = [...C.LANDMARK_PLACES, ...C.PARK_PLACES, ...C.placesNear(P.x, P.z, null, 120, 30)];
     for (const [name, i, j] of C.DISTRICTS) pool.push({ kind: 'district', icon: '📍', name, label: 'District', x: C.blockAt(i), z: C.roadAt(j), address: '' });
     const seen = new Set(), out = [];
+    // addresses and streets: "372 Regent Walk", "Regent Walk, Hackney"
+    const addr = C.searchAddress(q, 12);
+    for (const p of addr) { p.dist = Math.hypot(p.x - P.x, p.z - P.z); }
+    if (/^\d/.test(q)) { if (addr.length) return this.results(addr.sort((a, b) => (a.kind === 'street') - (b.kind === 'street') || a.dist - b.dist)); }
     for (const p of pool) { const hay = `${p.name} ${p.label || ''} ${p.address || ''} ${p.district || ''} ${p.cat || ''}`.toLowerCase(); if (hay.includes(q) && !seen.has(p.id || p.name)) { seen.add(p.id || p.name); p.dist = Math.hypot(p.x - P.x, p.z - P.z); out.push(p); } }
     out.sort((a, b) => (a.name.toLowerCase().startsWith(q) ? -1 : 0) - (b.name.toLowerCase().startsWith(q) ? -1 : 0) || a.dist - b.dist);
-    this.results(out.slice(0, 12));
+    const streets = addr.filter(p => p.kind === 'street').sort((a, b) => b.exact - a.exact || a.dist - b.dist);
+    this.results([...out.slice(0, 8), ...streets.slice(0, 6), ...addr.filter(p => p.kind !== 'street')].slice(0, 14));
   }
   results(list) {
     const el = this.$('navResults');
-    el.innerHTML = list.map((p, i) => `<li><button data-i="${i}"><span class="ri">${p.icon || '📍'}</span><span class="rt"><b>${esc(p.name)}</b><small>${esc([p.label, p.address, p.district].filter(Boolean).join(' · '))}</small></span><em>${fmtDist(p.dist ?? 0)}</em></button></li>`).join('') || '<li class="empty">Nothing found. Try a shop name, a type of shop or a district.</li>';
+    el.innerHTML = list.map((p, i) => `<li><button data-i="${i}"><span class="ri">${p.icon || '📍'}</span><span class="rt"><b>${esc(p.name)}</b><small>${esc([p.label, p.address, p.district].filter(v => v && v !== p.name).join(' · '))}</small></span><em>${fmtDist(p.dist ?? 0)}</em></button></li>`).join('') || '<li class="empty">Nothing found. Try an address like 12 Baker Street, a shop name or a district.</li>';
     el.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { this.setDest(list[+b.dataset.i]); this.show('phone', false); });
     this.drawMap(list);
   }

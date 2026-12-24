@@ -1064,6 +1064,12 @@ export class Life {
     const [wx, wz] = V.toW((e.clientX - r.left) / r.width * V.W, (e.clientY - r.top) / r.height * V.W);
     const near = C.placesNear(wx, wz, null, 1, 2)[0];
     const p = near && near.dist < 60 ? near : { x: C.roadAt(C.nearestRoad(wx)), z: wz, icon: '📍', name: 'Dropped pin', label: C.locate(wx, wz).street, district: C.locate(wx, wz).district };
+    // out of your car: drop the pin and choose — walk there, or send your car there on its own
+    if (this.onFoot && !this.riding && this.parked && !this.inside) {
+      const P = this.pos(), pin = { ...p, dist: Math.hypot(p.x - P.x, p.z - P.z) };
+      this.results([pin]); this.toast('📍 Pin dropped. Get directions, or tap 🚗 Send car', 2200);
+      return;
+    }
     this.setDest(p); this.drawMap();
     this.toast(`🧭 Directions to ${p.name}`, 1800);
   }

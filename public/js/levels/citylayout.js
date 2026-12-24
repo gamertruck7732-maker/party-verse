@@ -62,7 +62,17 @@ export const DROPS = (() => {
   return out;
 })();
 
-// all pickup spots in one list for the server: coins first, then drops
-export const CITY_SPOTS = [...CITY_COINS, ...DROPS];
+// sky rings: up among the towers, only reachable by the flying Roadster. Worth 3.
+export const SKY_RINGS = (() => {
+  const out = [], R = rng(2024);
+  for (let i = 0; i <= BLOCKS; i++) for (let j = 0; j <= BLOCKS; j++) {
+    if (R() < 0.45) continue;
+    out.push([roadAt(i) + (R() - 0.5) * 6, 18 + R() * 55, roadAt(j) + (R() - 0.5) * 6]);
+  }
+  return out;
+})();
+// all pickup spots in one list for the server: coins, then drops, then sky rings
+export const CITY_SPOTS = [...CITY_COINS, ...DROPS, ...SKY_RINGS];
 export const DROP_FROM = CITY_COINS.length;
+export const RING_FROM = CITY_COINS.length + DROPS.length;
 export const CITY_SPAWN = { x: roadAt(3) + LANE, z: roadAt(3) - 12, ry: 0 };

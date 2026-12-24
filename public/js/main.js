@@ -14,6 +14,8 @@ import { LEVELS, INFO } from './levels/index.js';
 import { initAudio, sfx, setMuted, setHum } from './audio.js';
 import { Drive, carFlags } from './drive.js';
 import { CARS } from './vehicle.js';
+import { Social } from './social.js';
+import { Voice } from './voice.js';
 import { angleLerp } from './util.js';
 import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilitiesOf, powerOf, POWERS, QUESTS, REWARDS, GIFT, QUICK_CHAT, QUICK_EMOJI, levelUpReward } from './catalog.js';
 import { COIN_SPOTS } from './levels/coinspots.js';
@@ -56,7 +58,7 @@ const G = {
 };
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
 // City Drive controller (cars, chase cam, speedo, minimap)
-let drive = null;
+let drive = null, social = null, voice = null;
 const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => id === net.id ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
 world.scene.add(me.char.root);
 const fx = new FX(world.scene, world.mobile);
@@ -178,25 +180,33 @@ function buildMenu() {
     ll.appendChild(li);
   }
   // ---- mode picker for Quick Play ----
-  G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'show'; } catch { return 'show'; } })();
+  G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'drive'; } catch { return 'drive'; } })();
   const MODES = [
-    { id: 'show', icon: '🏆', name: 'Classic', desc: 'Every game can come up' },
-    { id: 'races', icon: '🏁', name: 'Race Rush', desc: 'Races only, first to finish wins' },
-    { id: 'survival', icon: '🛡️', name: 'Survival', desc: 'No finish line. Last one standing' },
-    { id: 'chaos', icon: '🌀', name: 'Chaos', desc: 'A wild twist every round' },
-    { id: 'drive', icon: '🚗', name: 'City Drive', desc: 'Free-roam the city in an EV', isNew: true },
+    { id: 'drive', icon: '🚗', name: 'City Drive', art: 'citydrive', desc: 'Free-roam a city at golden hour in electric cars. Grab coins and delivery beacons, launch off ramps, and take the Roadster into the sky.', short: 'Drive and fly an EV city', meta: ['Up to 16 players', 'Free roam', '4 cars', 'Roadster flies'], isNew: true },
+    { id: 'show', icon: '🏆', name: 'Party Show', art: 'gauntlet', desc: 'Eleven mini-games, a few rounds, one crown. Race, dodge and outlast everyone until one player is left.', short: 'Every mini-game', meta: ['Up to 16 players', 'Elimination', '11 games'] },
+    { id: 'races', icon: '🏁', name: 'Race Rush', art: 'doordash', desc: 'Races only. Smash through the right doors, dodge hammers and hop the clouds. First across the line in the final wins.', short: 'Races only', meta: ['Up to 16 players', 'Races', '4 courses'] },
+    { id: 'survival', icon: '🛡️', name: 'Survival', art: 'tiledrop', desc: 'No finish lines. Falling tiles, rising lava, sliding walls and bombs. The last one standing takes it.', short: 'Last one standing', meta: ['Up to 16 players', 'Survival', '7 arenas'] },
+    { id: 'chaos', icon: '🌀', name: 'Chaos', art: 'bumper', desc: 'Any game, plus a twist every round: low gravity, turbo speed, mega jumps or an icy floor.', short: 'A twist every round', meta: ['Up to 16 players', 'Random twists'] },
   ];
   G.MODES = MODES;
   for (const m of MODES) {
     const b = document.createElement('button');
     b.className = 'mode-card lit' + (m.isNew ? ' new' : ''); b.setAttribute('role', 'radio'); b.dataset.mode = m.id;
-    b.innerHTML = `<i>${m.icon}</i><b></b>`; b.querySelector('b').textContent = m.name;
+    b.style.setProperty('--art', `url(/img/maps/${m.art}.webp)`);
+    b.innerHTML = `<span class="art"></span><span class="shade"></span><span class="tl"><i>${m.icon}</i><b></b><small></small></span>`;
+    b.querySelector('b').textContent = m.name; b.querySelector('small').textContent = m.short;
     b.onclick = () => { G.quickMode = m.id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
     $('modePick').appendChild(b);
   }
+  // developer programme tile
+  { const d = document.createElement('button'); d.className = 'mode-card lit dev'; d.id = 'btnDev'; d.innerHTML = '<span class="shade"></span><span class="tl"><i>🛠️</i><b>Make a game</b><small>Apply to be a developer</small></span>'; d.onclick = () => show('devModal', true); $('modePick').appendChild(d); }
   const paintModes = () => {
     const m = MODES.find(x => x.id === G.quickMode) || MODES[0];
-    $('modeName').textContent = m.name; $('modeDesc').textContent = m.desc;
+    $('modeName').textContent = m.name; $('modeDesc').textContent = m.short;
+    $('heroArt').style.setProperty('--art', `url(/img/maps/${m.art}-lg.webp), url(/img/maps/${m.art}.webp)`);
+    $('heroName').textContent = m.name; $('heroDesc').textContent = m.desc;
+    $('heroTag').textContent = m.id === 'drive' ? 'Featured' : 'Game';
+    $('heroMeta').innerHTML = ''; for (const t of m.meta) { const sp = document.createElement('span'); sp.textContent = t; $('heroMeta').appendChild(sp); }
     $('modePick').querySelectorAll('.mode-card').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === m.id)));
   };
   G.stepMode = (d) => { const k = Math.max(0, MODES.findIndex(m => m.id === G.quickMode)); G.quickMode = MODES[(k + d + MODES.length) % MODES.length].id; try { localStorage.setItem('pv-mode', G.quickMode); } catch {} paintModes(); sfx.click(); };
@@ -214,8 +224,8 @@ function buildMenu() {
     b.onclick = () => { setTheme(t.id); paintThemes(); sfx.click(); };
     tg.appendChild(b);
   }
-  const gfxHints = { auto: 'Auto picks the best setting for this device.', high: 'Sharpest picture and full shadows. Uses more battery.', low: 'Lower resolution, no shadows or clouds. Smoother on older phones.' };
-  const paintGfx = () => { const g = currentGfx(); $('gfxSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.gfx === g)); $('gfxHint').textContent = gfxHints[g]; };
+  const gfxHints = { auto: 'Auto picks High on computers and Balanced on phones and tablets.', ultra: 'Everything on: glow, colour grading, anti-aliasing, 4K shadows, full resolution. For fast computers.', high: 'Glow, colour grading, anti-aliasing and sharp shadows.', balanced: 'Reflections and shadows, no post-processing. Smooth on most phones.', saver: 'No shadows, effects or clouds, lower resolution, capped at 30 fps. Saves battery and keeps devices cool.' };
+  const paintGfx = () => { const g = currentGfx() === 'low' ? 'saver' : currentGfx(); $('gfxSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.gfx === g)); $('gfxHint').textContent = gfxHints[g]; };
   $('gfxSeg').querySelectorAll('button').forEach(b => b.onclick = () => { world.setQuality(setGfx(b.dataset.gfx)); paintGfx(); sfx.click(); });
   $('btnSettings').onclick = $('btnSettingsHome').onclick = () => { paintThemes(); paintGfx(); show('settingsModal', true); };
   // ---- emotes ----
@@ -250,7 +260,7 @@ function buildMenu() {
   };
   world.canvas.addEventListener('click', () => { initAudio(); if (G.mode === 'round' && G.myStatus !== 'alive') nextSpectate(); });
 }
-const sendHello = () => net.send({ t: 'hello', name: profile.name, avatar: currentAvatar() });
+const sendHello = () => net.send({ t: 'hello', name: profile.name, avatar: currentAvatar(), ...(social?.helloFields() || {}) });
 const currentAvatar = () => account ? account.avatar : profile.avatar;
 // Apply the equipped items' abilities to the local player and show them in the HUD.
 function refreshAbilities() {
@@ -357,7 +367,7 @@ async function sendAuth() {
 async function signOut() {
   await auth.signOut();
   account = null;
-  net.send({ t: 'logout', avatar: profile.avatar });
+  net.send({ t: 'logout', avatar: profile.avatar, ...(social?.helloFields() || {}) });
   me.char.setLook({ avatar: profile.avatar });
   renderAccount();
   refreshAbilities();
@@ -461,6 +471,8 @@ function renderLobby() {
     li.innerHTML = `<span class="dot" style="background:${dotColor(p)}"></span><span></span><span class="tagx"></span>`;
     li.children[1].textContent = p.name + (p.id === net.id ? ' (you)' : '');
     li.children[2].textContent = [p.verified ? `Lv ${p.level}` : '', p.id === r.hostId ? '★ host' : '', p.bot ? 'BOT' : '', p.wins ? `🏆${p.wins}` : ''].filter(Boolean).join(' ');
+    if (voice?.peers.has(p.id) || (p.id === net.id && voice?.on)) { const v = document.createElement('span'); v.className = 'vc' + (voice.speaking.has(p.id === net.id ? 'me' : p.id) ? ' talk' : ''); v.textContent = '🎙'; li.insertBefore(v, li.children[2]); }
+    if (!p.bot && p.id !== net.id && social && !social.isFriend(p.name)) { const b = document.createElement('button'); b.className = 'btn small addf'; b.textContent = '+ Friend'; b.title = `Send ${p.name} a friend request`; b.onclick = () => social.addPlayer(p.id); li.appendChild(b); }
     list.appendChild(li);
   });
   show('hostControls', isHost() && !r.public && r.state === 'lobby');
@@ -535,6 +547,7 @@ addEventListener('keydown', (e) => {
   }
   else if (e.code === 'KeyF' && G.mode === 'round' && G.myStatus !== 'alive') nextSpectate();
   else if (e.code === 'KeyC' && drive?.on) drive.setType(drive.type + 1);
+  else if (e.code === 'KeyF' && drive?.on && G.myStatus === 'alive') drive.toggleFly();
 }, true);
 
 // ---------------- modes ----------------
@@ -683,7 +696,7 @@ net.on('profile', (m) => {
   editor.refresh();
 });
 net.on('giftWait', (m) => { G.giftAt = Date.now() + m.wait; paintGift(); toast(`Your next free gift is ready in ${giftLeft()}.`); });
-net.on('chatSlow', () => addChat({ sys: true, text: 'Slow down a little, then try again.' }));
+net.on('chatSlow', (m) => addChat({ sys: true, text: m.text || 'Slow down a little, then try again.' }));
 net.on('reward', (m) => {
   if (m.labels?.includes('Free gift')) { G.giftAt = Date.now() + GIFT.hours * 3600e3; sfx.win(); paintGift(); renderEarn(); toast(`🎁 Free gift: +${m.coins} 🪙${m.guest ? '. Sign in to keep it' : ''}`, 3200); }
   if (m.guest) { G.pending = m.pending; renderAccount(); if (!m.labels?.includes('Free gift')) setTimeout(() => toast(`+${m.coins} 🪙 ${auth.enabled ? '(sign in to keep them)' : ''}`, 3000), 1600); return; }
@@ -954,8 +967,10 @@ function pickups(id, body) {
   for (const [c, k] of L.coins) {
     if (G.coinPending.has(c)) continue;
     const [x, y, z] = spots[k.spot];
-    const r = L.drive && k.spot >= (L.dropFrom ?? Infinity) ? R + 1.6 : R;
-    if (Math.hypot(x - body.pos.x, z - body.pos.z) < r && (L.drive ? body.pos.y < 4 : Math.abs(y - 0.9 - body.pos.y) < 1.6)) { G.coinPending.add(c); net.send({ t: 'coin', id, c }); }
+    const ring = L.drive && k.spot >= (L.ringFrom ?? Infinity);
+    const r = ring ? 3.6 : L.drive && k.spot >= (L.dropFrom ?? Infinity) ? R + 1.6 : R;
+    const yok = ring ? Math.abs(y - body.pos.y - 0.6) < 3.4 : L.drive ? body.pos.y < 4 : Math.abs(y - 0.9 - body.pos.y) < 1.6;
+    if (Math.hypot(x - body.pos.x, z - body.pos.z) < r && yok) { G.coinPending.add(c); net.send({ t: 'coin', id, c }); }
   }
 }
 // everyone else's car position, for car-on-car nudges
@@ -979,6 +994,8 @@ function driveTick(h, t, act, inRound) {
     else if (e === 'launch') sfx.launch();
     else if (e === 'land') { sfx.land(); fx.dust(me.body.pos); }
     else if (e.startsWith('air:')) { banner(`✈️ ${e.slice(4)}s air time`, 'good', 1100); }
+    else if (e === 'takeoff') { sfx.launch(); toast('✈️ Flying. Space to climb, X to dive, F to land', 2600); }
+    else if (e === 'landing') sfx.respawn();
   }
   c.events.length = 0;
   if (live) pickups(net.id, me.body);
@@ -1056,8 +1073,9 @@ function simulate(h, t, act, inRound) {
 }
 
 function frame() {
-  updateTopbar();
   requestAnimationFrame(frame);
+  if (world.skipFrame()) return;           // battery saver: 30 fps
+  updateTopbar();
   const dt = Math.min(clock.getDelta(), 0.25);
   const now = net.serverNow();
   const L = G.level;
@@ -1099,7 +1117,7 @@ function frame() {
   if (drive?.on && (G.mode === 'round' || G.mode === 'results')) {
     const c = drive.car;
     const meIn = G.round?.status.get(net.id) === 'alive' || G.mode === 'results';
-    if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy }, me.char, dt); else drive.hide(net.id);
+    if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy, flying: c.flying }, me.char, dt); else drive.hide(net.id);
     const dots = [];
     for (const [id, a] of G.avatars) {
       const bot = G.bots.get(id);
@@ -1316,6 +1334,10 @@ const COMMANDS = () => [
   { i: '🏆', t: 'Leaderboard', k: 'L', run: () => $('btnBoard').click() },
   { i: '🎮', t: 'All games', k: 'G', run: () => $('btnGames').click() },
   { i: '⚙️', t: 'Settings and themes', run: () => $('btnSettingsHome').click() },
+  { i: '👥', t: 'Friends', k: 'F', run: () => $('navFriends').click() },
+  { i: '🛡️', t: 'Parental controls', run: () => social.openParental() },
+  { i: '🛠️', t: 'Make a game for PARTYVERSE', run: () => show('devModal', true) },
+  { i: '✉️', t: 'Contact us', s: 'partyverse@agentmail.to', run: () => { location.href = 'mailto:partyverse@agentmail.to'; } },
   { i: '👤', t: account ? 'Profile' : 'Sign in', run: () => $('profileCard').click() },
 ];
 let palSel = 0, palItems = [];
@@ -1356,8 +1378,61 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') $('btnQuick').click();
   else if (e.code === 'KeyA') $('btnAvatar').click(); else if (e.code === 'KeyQ') $('btnQuests').click();
   else if (e.code === 'KeyL') $('btnBoard').click(); else if (e.code === 'KeyG') $('btnGames').click();
+  else if (e.code === 'KeyF') $('navFriends').click(); else if (e.code === 'KeyH') $('navHome').click();
 });
 $('carBtn').onclick = () => drive.setType(drive.type + 1);
+$('btnFly').onclick = () => drive.toggleFly();
+// ---------------- platform: friends, voice, parental controls, developer programme ----------------
+social = new Social({ net, $, show, toast, sfx, isSignedIn: () => !!account,
+  onJoin: (code) => { initAudio(); sendHello(); net.send({ t: 'join', code }); document.body.classList.remove('show-friends'); },
+  playerName: () => profile.name });
+social.inRoom = () => G.mode === 'hub' || G.mode === 'round' || G.mode === 'results' || G.mode === 'podium';
+social.roomCode = () => G.room?.code;
+social.onTimesUp = () => { if (G.room) net.send({ t: 'leave' }); };
+voice = new Voice({ net, toast, onChange: () => paintVoice() });
+function paintVoice() {
+  const inRoom = !!G.room && G.mode !== 'menu';
+  const strip = $('voiceStrip');
+  show('voiceStrip', voice.on && inRoom);
+  if (voice.on && inRoom) {
+    strip.innerHTML = '';
+    const add = (name, cls, icon) => { const s = document.createElement('span'); s.className = cls; s.innerHTML = `<i>${icon}</i>`; s.append(name); strip.appendChild(s); };
+    add(voice.mode === 'open' ? 'You (open mic)' : voice.live ? 'You (talking)' : input.isTouch ? 'You (hold 🎙)' : 'You (hold V)', 'me' + (voice.live ? ' live' : '') + (voice.speaking.has('me') ? ' talk' : ''), voice.live ? '🎙' : '🔇');
+    for (const id of voice.peers.keys()) add(G.room?.players.find(p => p.id === id)?.name || 'Friend', (voice.speaking.has(id) ? 'talk' : '') + (voice.muted.has(id) ? ' muted' : ''), voice.muted.has(id) ? '🔇' : '🔊');
+    if (!voice.peers.size) add('No friends on voice yet', '', '·');
+  }
+  show('btnMic', voice.on && inRoom && voice.mode === 'ptt' && input.isTouch);
+  const vb = $('btnVoiceRoom'); if (vb) vb.firstChild.textContent = voice.on ? '🎙 Voice on' : '🎙 Voice off';
+  $('voiceSeg').querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.v === (voice.on ? voice.mode : 'off')));
+  renderLobby();
+}
+const startVoice = async (mode) => { if (mode) voice.setMode(mode); if (!voice.on) await voice.enable(true); paintVoice(); };
+$('btnVoiceRoom').onclick = () => voice.on ? voice.enable(false) : startVoice();
+$('voiceSeg').querySelectorAll('button').forEach(b => b.onclick = () => b.dataset.v === 'off' ? voice.enable(false) : startVoice(b.dataset.v));
+addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && voice.on && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) voice.setTalking(true); });
+addEventListener('keyup', (e) => { if (e.code === 'KeyV' && voice.on) voice.setTalking(false); });
+const mic = $('btnMic');
+mic.addEventListener('pointerdown', (e) => { e.preventDefault(); mic.classList.add('down'); voice.setTalking(true); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) mic.addEventListener(ev, () => { mic.classList.remove('down'); voice.setTalking(false); });
+// parental controls
+$('btnParental').onclick = () => { show('settingsModal', false); social.openParental(); };
+$('parUnlock').onclick = () => social.checkPin();
+$('parPin').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') social.checkPin(); });
+$('parSave').onclick = () => social.saveParental();
+// navigation
+const setNav = (id) => document.querySelectorAll('.rail button').forEach(b => b.classList.toggle('on', b.id === id));
+const openFriends = () => {
+  const sheet = innerWidth <= 980 || innerHeight <= 520 || G.mode !== 'menu';
+  if (sheet) document.body.classList.add('show-friends');
+  else { $('friendsPanel').animate([{ boxShadow: '0 0 0 3px rgba(91,140,255,.8)' }, { boxShadow: '0 0 0 0 rgba(91,140,255,0)' }], 700); $('frAddIn').focus(); }
+  setNav('navFriends');
+};
+$('navFriends').onclick = openFriends;
+$('btnFriendsRoom').onclick = openFriends;
+$('navHome').onclick = () => { document.body.classList.remove('show-friends'); setNav('navHome'); $('dash').scrollTo({ top: 0, behavior: 'smooth' }); };
+$('frClose').onclick = () => { document.body.classList.remove('show-friends'); setNav('navHome'); };
+
+drive.onNote = (t) => toast(t, 2400);
 window.__pvBoot?.step(70);
 await fontsReady();
 buildMenu();
@@ -1375,5 +1450,5 @@ net.connect().then(async () => {
   sendHello();
   await authReady;
   await sendAuth();
-  window.__pv = { G, net, me, cam: world.camera, input, world };   // handy for debugging in the console
+  window.__pv = { G, net, me, cam: world.camera, input, world, social, voice };   // handy for debugging in the console
 });

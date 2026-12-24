@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="google-site-verification" content="EyBMVyfdYfHRZkeIAhM0pt7ahv83XZzIek-BE3g3Jnc" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>PARTYVERSE: the free party game show in your browser</title>
-  <meta name="description" content="Race, dodge and outlast up to 16 players across 11 mini-games. Free, no download, works on phones, tablets and computers.">
-  <meta name="theme-color" content="#6c4bff">
+  <title>PARTYVERSE: play games with friends online, free in your browser</title>
+  <meta name="description" content="A free gaming platform with friends, voice chat and parental controls. Drive and fly in City Drive, plus 11 party games. No download, works on phones, tablets and computers.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="PARTYVERSE: the game show where everyone falls over">
-  <meta property="og:description" content="Free multiplayer party game in your browser. 11 games, 4 modes, one crown.">
-  <meta property="og:image" content="/img/maps/hub-lg.webp">
+  <meta property="og:title" content="PARTYVERSE: play games with friends online">
+  <meta property="og:description" content="Friends, voice chat and parental controls. Drive and fly in City Drive, plus 11 party games. Free in your browser.">
+  <meta property="og:image" content="/img/maps/citydrive-lg.webp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preload" href="/fonts/google-sans-flex-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/img/maps/doordash-lg.webp" as="image">
+  <link rel="preload" href="/img/maps/citydrive-lg.webp" as="image">
+  <meta name="theme-color" content="#0a0f1a">
   <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
@@ -25,9 +25,10 @@
   <header class="nav" id="nav">
     <a class="brand" href="/" aria-label="PARTYVERSE home"><span>PARTY</span><span>VERSE</span></a>
     <nav aria-label="Sections">
-      <a href="#how">How it works</a>
-      <a href="#games">Games</a>
-      <a href="#modes">Modes</a>
+      <a href="#modes">Games</a>
+      <a href="#friends">Friends</a>
+      <a href="#parents">Parents</a>
+      <a href="#developers">Developers</a>
       <a href="#faq">FAQ</a>
     </nav>
     <a class="btn btn-sun btn-sm" href="/play">Play free</a>
@@ -38,21 +39,21 @@
     <section class="hero">
       <div class="hero-copy">
         <p class="live hidden" id="live"><i></i><span id="liveText"></span></p>
-        <h1>The game show where everyone falls over.</h1>
-        <p class="lede">PARTYVERSE is a free multiplayer party game that runs in your browser. Race, dodge and outlast up to 16 players across 11 games until one of you takes the crown.</p>
+        <h1>Your friends, your games, one place to play.</h1>
+        <p class="lede">PARTYVERSE is a free gaming platform in your browser. Add friends with a code, talk over voice chat, and jump into games together, starting with City Drive, where the Roadster can fly.</p>
         <div class="cta-row">
           <a class="btn btn-sun btn-lg" href="/play" id="heroPlay">▶ Play free now</a>
           <a class="btn btn-glass btn-lg" href="/play?create=1">Play with friends</a>
         </div>
-        <p class="fine">No download, no sign-up. Works on phones, tablets and computers.</p>
+        <p class="fine">No download, no sign-up. Parental controls built in. Works on phones, tablets and computers.</p>
       </div>
       <figure class="tv" aria-label="Gameplay from PARTYVERSE">
         <div class="tv-bezel" id="tvBezel">
           <div class="tv-screen">
-            <img id="tvImg" src="/img/maps/doordash-lg.webp" width="1440" height="900" alt="Door Dash: players racing towards a row of doors">
+            <img id="tvImg" src="/img/maps/citydrive-lg.webp" width="1440" height="900" alt="City Drive: a Roadster flying above the city streets">
             <div class="tv-static" aria-hidden="true"></div>
           </div>
-          <figcaption class="tv-label"><span class="dot" id="tvDot"></span><span id="tvName">Door Dash</span><span class="type-chip race" id="tvType">Race</span></figcaption>
+          <figcaption class="tv-label"><span class="dot" id="tvDot"></span><span id="tvName">City Drive</span><span class="type-chip" id="tvType">Free roam</span></figcaption>
         </div>
         <div class="tv-feet" aria-hidden="true"><i></i><i></i></div>
       </figure>
@@ -61,53 +62,40 @@
     <!-- HOW A SHOW WORKS: a real sequence, so the steps are numbered -->
     <section class="band band-paper" id="how">
       <div class="wrap">
-        <h2>How a show works</h2>
-        <p class="sub">A show is a few quick rounds. Each one cuts the field until one player is left.</p>
+        <h2>From hello to playing together</h2>
+        <p class="sub">Three steps, and none of them needs an email address.</p>
         <ol class="steps">
           <li>
             <span class="num">1</span>
-            <h3>Jump in</h3>
-            <p>Press Play and you're in a lobby within seconds. Bots fill any empty spots, so a show never waits for a full room.</p>
+            <h3>Share your friend code</h3>
+            <p>Everyone gets a six-letter code. Send yours to a friend, or tap Add friend next to someone you played with.</p>
           </li>
           <li>
             <span class="num">2</span>
-            <h3>Survive the rounds</h3>
-            <p>Every round is a different mini-game. Finish the race or outlast the others to stay in. Everyone else is out.</p>
+            <h3>See who's online</h3>
+            <p>Your friends list shows who is playing and where. Join their room in one tap, or invite them into yours.</p>
           </li>
           <li>
             <span class="num">3</span>
-            <h3>Take the crown</h3>
-            <p>Win the final round to win the show. Every round you play earns coins and XP for new outfits.</p>
+            <h3>Play and talk</h3>
+            <p>Turn on voice and you can hear friends in the same room. Every game you play earns coins and XP for new outfits.</p>
           </li>
         </ol>
-      </div>
-    </section>
-
-    <!-- GAMES -->
-    <section class="band" id="games">
-      <div class="wrap">
-        <div class="head-row">
-          <div>
-            <h2>Eleven games. The show picks them for you.</h2>
-            <p class="sub">Races, last-one-standing brawls and a coin grab. New this month: Door Dash, Hammer Hill and Block Party.</p>
-          </div>
-          <div class="chips" role="tablist" aria-label="Filter games" id="gameFilter">
-            <button role="tab" aria-selected="true" data-f="all">All <span>11</span></button>
-            <button role="tab" aria-selected="false" data-f="race">Races <span>4</span></button>
-            <button role="tab" aria-selected="false" data-f="survival">Survival <span>6</span></button>
-            <button role="tab" aria-selected="false" data-f="score">Score <span>1</span></button>
-          </div>
-        </div>
-        <ul class="games" id="gameGrid"></ul>
       </div>
     </section>
 
     <!-- MODES -->
     <section class="band band-ink" id="modes">
       <div class="wrap">
-        <h2>Four ways to play</h2>
-        <p class="sub">Pick a mode before you press Quick Play, or choose one in a private room.</p>
+        <h2>Pick a game</h2>
+        <p class="sub">City Drive is first in the library. The party games are a tap away, and more arrive as developers join.</p>
         <div class="modes">
+          <a class="mode feature" href="/play?mode=drive" style="--m:#7c9bff">
+            <span class="mi">🚗</span>
+            <h3>City Drive</h3>
+            <p>Free-roam a city in electric cars with up to 16 players. Grab coins and delivery beacons, launch off ramps, and fly the Roadster through sky rings.</p>
+            <span class="go">Play City Drive</span>
+          </a>
           <a class="mode" href="/play?mode=show" style="--m:#ffc233">
             <span class="mi">🏆</span>
             <h3>Classic Show</h3>
@@ -136,6 +124,25 @@
       </div>
     </section>
 
+    <!-- GAMES -->
+    <section class="band" id="games">
+      <div class="wrap">
+        <div class="head-row">
+          <div>
+            <h2>Eleven party games inside the Party Show</h2>
+            <p class="sub">Races, last-one-standing brawls and a coin grab. New this month: Door Dash, Hammer Hill and Block Party.</p>
+          </div>
+          <div class="chips" role="tablist" aria-label="Filter games" id="gameFilter">
+            <button role="tab" aria-selected="true" data-f="all">All <span>11</span></button>
+            <button role="tab" aria-selected="false" data-f="race">Races <span>4</span></button>
+            <button role="tab" aria-selected="false" data-f="survival">Survival <span>6</span></button>
+            <button role="tab" aria-selected="false" data-f="score">Score <span>1</span></button>
+          </div>
+        </div>
+        <ul class="games" id="gameGrid"></ul>
+      </div>
+    </section>
+
     <!-- MAKE IT YOURS -->
     <section class="band band-paper split" id="avatar">
       <div class="wrap split-grid">
@@ -154,15 +161,51 @@
       </div>
     </section>
 
-    <!-- PLAY ANYWHERE + FRIENDS -->
+    <!-- FRIENDS + VOICE -->
+    <section class="band band-ink" id="friends">
+      <div class="wrap">
+        <h2>Friends and voice chat</h2>
+        <p class="sub">PARTYVERSE is built for playing with people you know.</p>
+        <div class="modes">
+          <div class="mode" style="--m:#7c9bff"><span class="mi">👥</span><h3>Friend codes</h3><p>Add friends by code, or straight from a room. Requests need a yes from both sides.</p></div>
+          <div class="mode" style="--m:#2ed3a0"><span class="mi">🟢</span><h3>Presence</h3><p>See who is online, what they're playing, and join them in one tap.</p></div>
+          <div class="mode" style="--m:#ff4fa3"><span class="mi">🎙</span><h3>Voice chat</h3><p>Push-to-talk or open mic. Voice only connects friends who have added each other and are in the same room.</p></div>
+          <div class="mode" style="--m:#ffc233"><span class="mi">🚫</span><h3>Block and remove</h3><p>Blocked players can't send requests, invites or chat to you.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PARENTAL CONTROLS -->
+    <section class="band band-paper split" id="parents">
+      <div class="wrap split-grid">
+        <div>
+          <h2>Parental controls, behind a PIN</h2>
+          <p class="sub">A parent sets a four-digit PIN in Settings. The rules are enforced by our server, not just hidden in the app.</p>
+          <ul class="ticks">
+            <li><b>Chat:</b> allow typing, quick chat only, or no chat at all.</li>
+            <li><b>Voice:</b> on or off.</li>
+            <li><b>Friends:</b> allow new friend requests, or keep the list as it is.</li>
+            <li><b>Public games:</b> allow Quick Play with strangers, or private rooms with friends only.</li>
+            <li><b>Daily time limit:</b> from 15 minutes to 4 hours, with a gentle "time's up" at the end.</li>
+          </ul>
+        </div>
+        <div class="friends">
+          <h3>Signed-in accounts keep their rules</h3>
+          <p>On an account, the settings travel with it to every device, and the PIN is stored hashed so nobody can read it back. Guests keep the rules on that device.</p>
+          <a class="btn btn-ink" href="/play">Open PARTYVERSE</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAY ANYWHERE -->
     <section class="band split" id="anywhere">
       <div class="wrap split-grid flip">
         <div>
           <h2>Plays on the phone in your pocket</h2>
           <p class="sub">Touch controls with a joystick and big jump, dive and power buttons. Turn your phone sideways and play. It also runs on tablets, laptops and Chromebooks.</p>
           <div class="friends">
-            <h3>Play with your friends</h3>
-            <p>Create a private room, then share the four-letter code or the invite link. You pick the mode or a single game, and bots fill the gaps.</p>
+            <h3>Private rooms</h3>
+            <p>Create a room, then invite friends from your list or share the four-letter code. You pick the game, and bots fill the gaps.</p>
             <a class="btn btn-ink" href="/play?create=1">Create a private room</a>
           </div>
         </div>
@@ -195,6 +238,15 @@
       </div>
     </section>
 
+    <!-- DEVELOPERS -->
+    <section class="band band-sun" id="developers">
+      <div class="wrap narrow">
+        <h2>Make a game for PARTYVERSE</h2>
+        <p class="sub">Games on PARTYVERSE come from approved developers. Apply by email with a little about you, your game idea and links to anything you've made. If you're under 18, we'll need a parent to say yes. Every game is reviewed for safety and fun before it goes live.</p>
+        <p><a class="btn btn-sun btn-lg" href="mailto:partyverse@agentmail.to?subject=PARTYVERSE%20developer%20application">✉️ Apply at partyverse@agentmail.to</a></p>
+      </div>
+    </section>
+
     <!-- FAQ -->
     <section class="band band-paper" id="faq">
       <div class="wrap narrow">
@@ -203,13 +255,17 @@
         <details><summary>Do I need to download anything?</summary><p>No. PARTYVERSE runs in any modern browser. On a phone you can add it to your home screen for a full-screen app.</p></details>
         <details><summary>Do I need an account?</summary><p>No. You can play straight away as a guest. Sign in when you want to save coins, levels, quests and outfits.</p></details>
         <details><summary>How many people can play?</summary><p>Up to 16 players per show. If there aren't enough people online, bots join so the show can start.</p></details>
-        <details><summary>How do I play with friends?</summary><p>Choose "Create private room", then send your friends the four-letter code or the invite link. The host picks the mode and starts the show.</p></details>
+        <details><summary>How do I add friends?</summary><p>Open Friends and share your six-letter friend code, or tap "+ Friend" next to someone in your room. Once they accept, you can see when they're online, join their room and talk on voice.</p></details>
+        <details><summary>Is voice chat safe?</summary><p>Voice only connects players who have both added each other as friends and are in the same room. It's off until you turn it on, and a parent can switch it off with a PIN.</p></details>
+        <details><summary>How do parental controls work?</summary><p>Go to Settings, then Parental controls, and set a PIN. You can limit chat, turn off voice, stop new friend requests, keep games private and set a daily time limit.</p></details>
+        <details><summary>Can I put my own game on PARTYVERSE?</summary><p>Yes, once you're an approved developer. Email <a href="mailto:partyverse@agentmail.to">partyverse@agentmail.to</a> to apply.</p></details>
+        <details><summary>How do I contact you?</summary><p>Email <a href="mailto:partyverse@agentmail.to">partyverse@agentmail.to</a> for anything: support, safety, feedback or developer applications.</p></details>
         <details><summary>What are the controls?</summary><p>On a keyboard: WASD to move, Space to jump, Shift or E to dive, Q for your power and 1 to 8 for emotes. On touch screens, use the on-screen joystick and buttons.</p></details>
       </div>
     </section>
 
     <section class="final">
-      <h2>The next show starts when you press Play.</h2>
+      <h2>Your friends are a code away.</h2>
       <a class="btn btn-sun btn-lg" href="/play">▶ Play free now</a>
     </section>
   </main>
@@ -219,8 +275,10 @@
     <nav aria-label="Footer">
       <a href="/play">Play</a>
       <a href="#games">Games</a>
-      <a href="#modes">Modes</a>
+      <a href="#parents">Parents</a>
+      <a href="#developers">Developers</a>
       <a href="#faq">FAQ</a>
+      <a href="mailto:partyverse@agentmail.to">Contact: partyverse@agentmail.to</a>
     </nav>
     <p>© 2026 PARTYVERSE. Built with Three.js.</p>
   </footer>

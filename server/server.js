@@ -6,14 +6,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GAMES, MODES, planRound } from './games.js';
+import { createSocial } from './social.js';
+let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
-import { CITY_SPOTS, DROP_FROM } from '../public/js/levels/citylayout.js';
+import { CITY_SPOTS, DROP_FROM, RING_FROM } from '../public/js/levels/citylayout.js';
 // games with server-placed pickups: where they can appear, how many at once, how close you must be
 const PICKUPS = {
   coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
-  citydrive: { spots: CITY_SPOTS, n: 60, near: 9, value: (s) => s >= DROP_FROM ? 5 : 1, drops: 4 },
+  citydrive: { spots: CITY_SPOTS, n: 60, near: 9, value: (s) => s >= RING_FROM ? 3 : s >= DROP_FROM ? 5 : 1, kinds: { coin: [0, DROP_FROM, 60], drop: [DROP_FROM, RING_FROM, 4], ring: [RING_FROM, CITY_SPOTS.length, 10] } },
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -115,10 +117,14 @@ class Room {
     if (this.state === 'lobby') this.maybeAutoStart();
     else if (this.round) this.send(p, this.roundIntroMsg()); // late joiner spectates
     this.sync();
+    social?.roomChanged(p);
   }
 
   remove(p) {
     this.players.delete(p.id);
+    if (p.room === this) p.room = null;
+    social?.roomChanged(p);
+    for (const q of this.players.values()) if (!q.bot) social?.roomChanged(q);
     if (this.round) {
       const r = this.round.status.get(p.id);
       if (r === 'alive') this.round.status.set(p.id, 'left');
@@ -225,14 +231,14 @@ class Room {
     const r = this.round;
     if (!r) return;
     const P = PICKUPS[r.game];
-    if (P) { for (let i = 0; i < P.n; i++) this.spawnCoin(); for (let i = 0; i < (P.drops || 0); i++) this.spawnCoin(true); }
+    if (P) { if (P.kinds) { for (const [k, [, , n]] of Object.entries(P.kinds)) for (let i = 0; i < n; i++) this.spawnCoin(k); } else for (let i = 0; i < P.n; i++) this.spawnCoin(); }
     if (r.game === 'bombtag') this.startBombWave(18);
   }
-  spawnCoin(drop = false) {
+  spawnCoin(kind = 'coin') {
     const r = this.round, P = r && PICKUPS[r.game];
     if (!P || r.ended) return;
     const used = new Set([...r.coins.values()].map(k => k.spot));
-    const lo = P.drops ? (drop ? DROP_FROM : 0) : 0, hi = P.drops ? (drop ? P.spots.length : DROP_FROM) : P.spots.length;
+    const [lo, hi] = P.kinds ? P.kinds[kind] : [0, P.spots.length];
     const free = []; for (let i = lo; i < hi; i++) if (!used.has(i)) free.push(i);
     if (!free.length) return;
     const spot = free[Math.floor(Math.random() * free.length)];
@@ -419,6 +425,7 @@ function filterChat(text) {
   }).join('');
 }
 
+social = createSocial({ wss, acct, GAMES, clean });
 wss.on('connection', (ws) => {
   const p = { id: 'p' + (nextId++), ws, name: 'Player', avatar: randomAvatar(), room: null, wins: 0, user: null };
   const sendMe = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
@@ -436,12 +443,14 @@ wss.on('connection', (ws) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     const room = p.room;
+    if (social.handle(p, m)) return;
     switch (m.t) {
       case 'ping': ws.send(JSON.stringify({ t: 'pong', c: m.c, s: now() })); break;
       case 'hello':
         if (!p.user) p.name = clean(m.name, 16) || 'Player';          // signed-in players use their account name
         if (m.avatar) p.avatar = sanitizeAvatar(m.avatar, acct.access(p.user));
         if (room) room.sync();
+        social.hello(p, m);
         break;
       case 'auth': {
         if (!acct.enabled) return sendMe({ t: 'error', text: 'Accounts are not configured on this server' });
@@ -453,6 +462,7 @@ wss.on('connection', (ws) => {
           p.name = profile.username;
           p.avatar = profile.avatar;
           sendProfile();
+          social.authed(p);
           if (p.pending > 0) { acct.bank(profile, p.pending); rewards.push({ ...REWARDS.guest, coins: p.pending }); p.pending = 0; }
           if (rewards.length) sendMe({ t: 'reward', coins: rewards.reduce((a, r) => a + r.coins, 0), xp: 0, labels: rewards.map(r => r.label), levelUp: 0, profile: acct.publicProfile(profile) });
           if (p.room) p.room.sync();
@@ -464,6 +474,7 @@ wss.on('connection', (ws) => {
         p.avatar = sanitizeAvatar(m.avatar || p.avatar, acct.access(null));
         sendProfile();
         if (room) room.sync();
+        social.loggedOut(p, m);
         break;
       case 'saveAvatar':
         p.avatar = sanitizeAvatar(m.avatar, acct.access(p.user));
@@ -488,6 +499,8 @@ wss.on('connection', (ws) => {
         if (room) room.sync();
         break;
       case 'quick': {
+        const no = social.canQuick(p);
+        if (no) return sendMe({ t: 'error', text: no });
         if (room) room.remove(p);
         const mode = m.mode === 'drive' ? 'citydrive' : MODES[m.mode] ? m.mode : 'show';
         let r = [...rooms.values()].find(r => r.isPublic && r.playlist === mode && r.state === 'lobby' && r.humans().length < MAX_PLAYERS);
@@ -496,6 +509,7 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'create': {
+        if (social.overLimit(p)) return sendMe({ t: 'error', text: "Today's play time is used up. Ask a parent for more time." });
         if (room) room.remove(p);
         new Room(false).add(p);
         break;
@@ -504,6 +518,8 @@ wss.on('connection', (ws) => {
         const r = rooms.get(clean(m.code, 4).toUpperCase());
         if (!r) return ws.send(JSON.stringify({ t: 'error', text: 'Room not found' }));
         if (r.humans().length >= MAX_PLAYERS) return ws.send(JSON.stringify({ t: 'error', text: 'Room is full' }));
+        const no = social.canJoin(p, r);
+        if (no) return sendMe({ t: 'error', text: no });
         if (room) room.remove(p);
         r.add(p);
         break;
@@ -615,8 +631,8 @@ wss.on('connection', (ws) => {
         r.scores.set(m.id, (r.scores.get(m.id) || 0) + k.value);
         room.broadcast({ t: 'coinTaken', c: m.c, by: m.id, score: r.scores.get(m.id), v: k.value });
         room.quest(room.players.get(m.id), 'coins10', k.value);
-        const isDrop = P.drops && k.spot >= DROP_FROM;
-        room.later(isDrop ? 2500 : 1200, () => room.spawnCoin(isDrop));
+        const kind = P.kinds ? Object.entries(P.kinds).find(([, [lo, hi]]) => k.spot >= lo && k.spot < hi)[0] : 'coin';
+        room.later(kind === 'coin' ? 1200 : 2500, () => room.spawnCoin(kind));
         break;
       }
       case 'gift': {
@@ -641,8 +657,12 @@ wss.on('connection', (ws) => {
         if (Number.isInteger(m.q) && QUICK_CHAT[m.q]) { text = QUICK_CHAT[m.q]; quick = true; }
         else text = filterChat(clean(m.text, 120));
         if (!text) break;
+        const no = social.canSend(p, quick);
+        if (no) return sendMe({ t: 'chatSlow', text: no });
         p.chatTimes.push(t);
-        room.broadcast({ t: 'chat', id: p.id, name: p.name, color: p.avatar?.shirtColor || '#ffffff', text, quick });
+        // each player only sees what their parental settings and block list allow
+        const msg = JSON.stringify({ t: 'chat', id: p.id, name: p.name, color: p.avatar?.shirtColor || '#ffffff', text, quick });
+        for (const q of room.players.values()) if (!q.bot && social.chatTo(p, q, quick) && q.ws?.readyState === 1) q.ws.send(msg);
         break;
       }
       case 'emote': {
@@ -653,7 +673,7 @@ wss.on('connection', (ws) => {
     }
   });
 
-  ws.on('close', () => { if (p.room) p.room.remove(p); });
+  ws.on('close', () => { if (p.room) p.room.remove(p); social.closed(p); });
 });
 
 server.listen(PORT, () => console.log(`PARTYVERSE running at http://localhost:${PORT}  (accounts: ${acct.enabled ? 'Appwrite enabled' : 'off, guest play only'})`));

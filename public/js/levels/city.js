@@ -2,7 +2,7 @@
 // and hit delivery beacons (5 points). Stunt ramps give air time, the charging hub refills boost.
 import * as THREE from 'three';
 import { Level } from './kit.js';
-import { BLOCKS, BLOCK, ROAD, PITCH, HALF, LANE, roadAt, blockAt, BLOCK_KIND, RAMPS, CITY_SPOTS, DROP_FROM, CITY_SPAWN } from './citylayout.js';
+import { BLOCKS, BLOCK, ROAD, PITCH, HALF, LANE, roadAt, blockAt, BLOCK_KIND, RAMPS, CITY_SPOTS, DROP_FROM, RING_FROM, CITY_SPAWN } from './citylayout.js';
 import { buildCar, animateCar } from '../vehicle.js';
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -13,13 +13,22 @@ function facade() {
   if (facadeTex) return facadeTex;
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const x = c.getContext('2d'), R = rng(77);
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
+  // glow map: black walls, only lit windows emit
+  const g = document.createElement('canvas'); g.width = g.height = 128;
+  const y = g.getContext('2d'); y.fillStyle = '#000'; y.fillRect(0, 0, 128, 128);
+  const wall = x.createLinearGradient(0, 0, 0, 128); wall.addColorStop(0, '#f4f6fa'); wall.addColorStop(1, '#d9dee7');
+  x.fillStyle = wall; x.fillRect(0, 0, 128, 128);
+  x.fillStyle = 'rgba(0,0,0,.08)'; for (let j = 0; j < 8; j++) x.fillRect(0, j * 16 + 14, 128, 2);
   for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
-    const lit = R() < 0.42;
-    x.fillStyle = lit ? (R() < 0.5 ? '#ffe7b0' : '#cfe8ff') : '#2a3346';
-    x.fillRect(i * 16 + 3, j * 16 + 4, 10, 9);
+    const lit = R() < 0.42, warm = R() < 0.55;
+    const glass = x.createLinearGradient(0, j * 16 + 4, 0, j * 16 + 13);
+    if (lit) { glass.addColorStop(0, warm ? '#ffeec4' : '#dff0ff'); glass.addColorStop(1, warm ? '#ffc777' : '#9fd0ff'); }
+    else { glass.addColorStop(0, '#5f7896'); glass.addColorStop(1, '#25324a'); }
+    x.fillStyle = glass; x.fillRect(i * 16 + 3, j * 16 + 4, 10, 9);
+    if (lit) { y.fillStyle = warm ? '#ffcf86' : '#a9d6ff'; y.fillRect(i * 16 + 3, j * 16 + 4, 10, 9); }
   }
-  facadeTex = new THREE.CanvasTexture(c); facadeTex.wrapS = facadeTex.wrapT = THREE.RepeatWrapping; facadeTex.colorSpace = THREE.SRGBColorSpace;
+  const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  facadeTex = mk(c); facadeTex.glow = mk(g);
   return facadeTex;
 }
 function laneTex(len) {
@@ -42,7 +51,7 @@ export class CityDrive extends Level {
     this.theme = ['#4a6fe0', '#ffc9a0', '#ffe6c4'];
     this.spots = CITY_SPOTS;
     this.pickR = 3.2;
-    this.dropFrom = DROP_FROM;
+    this.dropFrom = DROP_FROM; this.ringFrom = RING_FROM;
     const boxes = [];
     this.world = { boxes, movers: [], ramps: RAMPS, half: HALF };
     const span = HALF * 2;
@@ -71,7 +80,7 @@ export class CityDrive extends Level {
     const grass = new THREE.MeshStandardMaterial({ color: '#69b35a', roughness: 1 });
     const trunk = new THREE.MeshStandardMaterial({ color: '#7a5a3c' }), leaf = new THREE.MeshStandardMaterial({ color: '#3f9a4b', roughness: 0.9 });
     const treeGeo = new THREE.IcosahedronGeometry(2.2, 0), trunkGeo = new THREE.CylinderGeometry(0.3, 0.4, 2.4, 6);
-    const tree = (x, z, s = 1) => { const t = new THREE.Mesh(trunkGeo, trunk); t.position.set(x, 1.2 * s, z); t.scale.setScalar(s); t.castShadow = true; this.add(t); const l = new THREE.Mesh(treeGeo, leaf); l.position.set(x, 3.4 * s, z); l.scale.setScalar(s); l.castShadow = true; this.add(l); boxes.push({ x, z, hx: 0.5, hz: 0.5 }); };
+    const tree = (x, z, s = 1) => { const t = new THREE.Mesh(trunkGeo, trunk); t.position.set(x, 1.2 * s, z); t.scale.setScalar(s); t.castShadow = true; this.add(t); const l = new THREE.Mesh(treeGeo, leaf); l.position.set(x, 3.4 * s, z); l.scale.setScalar(s); l.castShadow = true; this.add(l); boxes.push({ x, z, hx: 0.5, hz: 0.5, top: 5.5 * s }); };
     this.hub = null;
     for (const B of BLOCK_KIND) {
       const cx = blockAt(B.i), cz = blockAt(B.j), R = rng(B.seed);
@@ -86,11 +95,11 @@ export class CityDrive extends Level {
           const uv = g.attributes.uv;
           for (let n = 0; n < uv.count; n++) { const f = Math.floor(n / 4); const sx = f < 2 ? d : w; uv.setXY(n, uv.getX(n) * sx / 6, uv.getY(n) * (f === 2 || f === 3 ? d / 6 : h / 5)); }
           const col = towerCols[Math.floor(R() * towerCols.length)];
-          const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, map: facade(), emissive: '#ffffff', emissiveMap: facade(), emissiveIntensity: 0.22, roughness: 0.45, metalness: 0.3 }));
+          const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, map: facade(), emissive: '#ffffff', emissiveMap: facade().glow, emissiveIntensity: 0.9, roughness: 0.32, metalness: 0.35, envMapIntensity: 1.2 }));
           m.position.set(cx + ox, h / 2 + 0.2, cz + oz); m.castShadow = true; m.receiveShadow = true; this.add(m);
           // rooftop detail
           if (R() < 0.6) { const r = new THREE.Mesh(new THREE.BoxGeometry(w * 0.4, 2.2, d * 0.4), new THREE.MeshStandardMaterial({ color: '#8b97a6' })); r.position.set(cx + ox, h + 1.3, cz + oz); this.add(r); }
-          boxes.push({ x: cx + ox, z: cz + oz, hx: w / 2, hz: d / 2 });
+          boxes.push({ x: cx + ox, z: cz + oz, hx: w / 2, hz: d / 2, top: h + 0.2 });
         }
       } else if (B.k === 'park') {
         for (let n = 0; n < 7; n++) tree(cx + (R() - 0.5) * (BLOCK - 8), cz + (R() - 0.5) * (BLOCK - 8), 0.8 + R() * 0.5);
@@ -101,12 +110,12 @@ export class CityDrive extends Level {
         const sign = new THREE.Mesh(new THREE.TorusGeometry(5, 0.35, 10, 48), new THREE.MeshStandardMaterial({ color: '#7fd8ff', emissive: '#3fb8ff', emissiveIntensity: 1.2 }));
         sign.position.set(cx, 8, cz); this.add(sign); this.decor.push((t) => { sign.rotation.y = t * 0.6; });
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 3, 10), new THREE.MeshStandardMaterial({ color: '#9aa4b1' })); post.position.set(cx, 1.5, cz); this.add(post);
-        boxes.push({ x: cx, z: cz, hx: 0.6, hz: 0.6 });
+        boxes.push({ x: cx, z: cz, hx: 0.6, hz: 0.6, top: 3 });
       } else if (B.k === 'hub') {
         // charging hub: a canopy over two rows of chargers. Parking here refills boost.
         const canopy = new THREE.Mesh(new THREE.BoxGeometry(BLOCK - 6, 0.6, 14), new THREE.MeshStandardMaterial({ color: '#f1f3f6', emissive: '#ffffff', emissiveIntensity: 0.15 }));
         canopy.position.set(cx, 6, cz); canopy.castShadow = true; this.add(canopy);
-        for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 6, 0.6), new THREE.MeshStandardMaterial({ color: '#c9ced6' })); leg.position.set(cx + s * (BLOCK / 2 - 4), 3, cz); this.add(leg); boxes.push({ x: leg.position.x, z: cz, hx: 0.4, hz: 0.4 }); }
+        for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 6, 0.6), new THREE.MeshStandardMaterial({ color: '#c9ced6' })); leg.position.set(cx + s * (BLOCK / 2 - 4), 3, cz); this.add(leg); boxes.push({ x: leg.position.x, z: cz, hx: 0.4, hz: 0.4, top: 6 }); }
         const strip = new THREE.Mesh(new THREE.BoxGeometry(BLOCK - 7, 0.08, 0.2), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e8f4ff', emissiveIntensity: 2 }));
         strip.position.set(cx, 5.66, cz); this.add(strip);
         for (let n = -4; n <= 4; n++) for (const s of [-1, 1]) {
@@ -114,7 +123,7 @@ export class CityDrive extends Level {
           ch.position.set(cx + n * 3.6, 0.9, cz + s * 9); ch.castShadow = true; this.add(ch);
           const led = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.42), new THREE.MeshStandardMaterial({ color: '#ff3344', emissive: '#ff2233', emissiveIntensity: 1.6 }));
           led.position.set(cx + n * 3.6, 1.6, cz + s * 9); this.add(led);
-          boxes.push({ x: cx + n * 3.6, z: cz + s * 9, hx: 0.35, hz: 0.3 });
+          boxes.push({ x: cx + n * 3.6, z: cz + s * 9, hx: 0.35, hz: 0.3, top: 1.8 });
         }
         this.hub = { x: cx, z: cz, hx: BLOCK / 2 - 3, hz: 7 };
         const lbl = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.6), new THREE.MeshBasicMaterial({ map: textTex('⚡ CHARGING HUB', '#ffffff', '#141a26'), transparent: true }));
@@ -194,13 +203,23 @@ export class CityDrive extends Level {
     this.goldMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', metalness: 0.75, roughness: 0.22, emissive: '#7a5200', emissiveIntensity: 0.6 });
     this.beamMat = new THREE.MeshBasicMaterial({ color: '#57d8ff', transparent: true, opacity: 0.35, depthWrite: false });
     this.boxMat = new THREE.MeshStandardMaterial({ color: '#c99a63', roughness: 0.8 });
-    this.decor.push((t) => { for (const c of this.coins.values()) { c.mesh.rotation.y = t * 2.4 + c.spot; if (c.inner) c.inner.position.y = Math.sin(t * 3 + c.spot) * 0.25; } });
+    this.ringMat = new THREE.MeshStandardMaterial({ color: '#c58bff', emissive: '#a46bff', emissiveIntensity: 2.2, metalness: 0.3, roughness: 0.3 });
+    this.ringDisc = new THREE.MeshBasicMaterial({ color: '#c58bff', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
+    this.decor.push((t) => { for (const c of this.coins.values()) { c.mesh.rotation.y = c.ring ? t * 0.5 + c.spot : t * 2.4 + c.spot; if (c.inner) c.inner.position.y = Math.sin(t * 3 + c.spot) * 0.25; } });
   }
   addCoin(c, spot, value) {
     if (this.coins.has(c)) return;
     const [x, y, z] = CITY_SPOTS[spot], g = new THREE.Group();
     let inner;
-    if (spot >= DROP_FROM) {
+    if (spot >= RING_FROM) {
+      // sky ring: a glowing hoop facing along the road, with a soft inner disc
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.32, 12, 48), this.ringMat); g.add(ring);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(3, 32), this.ringDisc); g.add(disc);
+      inner = new THREE.Group(); g.add(inner);
+      g.position.set(x, y, z); this.add(g);
+      this.coins.set(c, { mesh: g, inner: null, spot, value, ring: true });
+      return;
+    } else if (spot >= DROP_FROM) {
       // delivery beacon: tall light beam with a parcel in it
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 60, 20, 1, true), this.beamMat); beam.position.y = 30; g.add(beam);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(3, 0.18, 8, 40), new THREE.MeshBasicMaterial({ color: '#57d8ff' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.2; g.add(ring);

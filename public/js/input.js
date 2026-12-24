@@ -146,7 +146,8 @@ export class Input {
     if (this.touch.active) { f = Math.abs(this.touch.y) > 0.2 ? -this.touch.y : 0; s = Math.abs(this.touch.x) > 0.12 ? this.touch.x : 0; }
     const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.touchJump;
     if (this.touch.active || this.touchJump) f = Math.max(f, boost ? 1 : f);
-    return { throttle: Math.max(-1, Math.min(1, f)), steer: Math.max(-1, Math.min(1, s)), brake: this.keys.has('Space') || !!this.touchDive, boost };
+    const up = this.keys.has('Space') || !!this.touchJump, down = this.keys.has('KeyX') || this.keys.has('ControlLeft') || this.keys.has('ControlRight') || !!this.touchDive;
+    return { throttle: Math.max(-1, Math.min(1, f)), steer: Math.max(-1, Math.min(1, s)), brake: this.keys.has('Space') || !!this.touchDive, boost, up, down };
   }
   consume() {
     const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed, pw = this.enabled && this.powerPressed;

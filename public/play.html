@@ -54,26 +54,103 @@
       <button class="icon-btn" id="btnSettingsHome" aria-label="Settings">⚙️</button>
       <button class="icon-btn" id="btnMuteHome" aria-label="Sound">🔊</button>
     </div>
-    <div class="logo-wrap"><h1 class="logo">PARTY<span>VERSE</span></h1></div>
     <nav class="rail" aria-label="Menu">
+      <button id="navHome" class="on" data-key="H"><i>🏠</i><span>Home</span></button>
+      <button id="navFriends" data-key="F"><i>👥</i><span>Friends</span><b class="badge hidden" id="navFriendsBadge"></b></button>
       <button id="btnAvatar" data-key="A"><i>🎨</i><span>Avatar</span></button>
       <button id="btnQuests" data-key="Q"><i>📋</i><span>Quests</span><b class="badge hidden" id="questBadge"></b></button>
       <button id="btnBoard" data-key="L"><i>🏆</i><span>Ranks</span></button>
-      <button id="btnGames" data-key="G"><i>🎮</i><span>Games</span></button>
+      <button id="btnGames" class="desk-only"><i>🎮</i><span>All maps</span></button>
     </nav>
-    <div class="panel rooms">
-      <h3>Play with friends</h3>
-      <div class="row"><button id="btnCreate" class="btn blue"><span>Create room</span></button></div>
-      <div class="row"><input id="codeInput" maxlength="4" placeholder="CODE" class="code" aria-label="Room code" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="btn"><span>Join</span></button></div>
-      <div id="connStatus">Connecting…</div>
+    <main class="dash" id="dash">
+      <section class="hero" id="hero">
+        <div class="hero-art" id="heroArt"></div>
+        <div class="hero-copy">
+          <span class="hero-tag" id="heroTag">Featured</span>
+          <h1 id="heroName">City Drive</h1>
+          <p id="heroDesc">Free-roam a city at golden hour in electric cars. The Roadster can fly.</p>
+          <div class="hero-meta" id="heroMeta"></div>
+          <div class="hero-acts">
+            <button id="btnQuick" class="play-btn">PLAY</button>
+            <button id="btnCreate" class="btn"><span>👥 Play with friends</span></button>
+          </div>
+        </div>
+      </section>
+      <div class="shelf-head"><h2>Games</h2><span class="mode-desc"><b id="modeName">City Drive</b><span id="modeDesc"></span></span></div>
+      <div class="shelf" id="modePick" role="radiogroup" aria-label="Choose a game"></div>
+      <div class="join-row">
+        <div class="panel rooms">
+          <label class="lbl" for="codeInput">Have a room code?</label>
+          <div class="row"><input id="codeInput" maxlength="4" placeholder="CODE" class="code" aria-label="Room code" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="btn"><span>Join room</span></button></div>
+        </div>
+        <div id="connStatus">Connecting…</div>
+      </div>
+    </main>
+    <aside class="friends panel" id="friendsPanel" aria-label="Friends">
+      <div class="fr-head"><h3>Friends</h3><span id="frCount">No friends yet</span><button class="close fr-close" id="frClose" aria-label="Close friends">✕</button></div>
+      <button class="fr-code" id="frCodeBtn" title="Copy your friend code"><span>Your friend code</span><b id="frCode">······</b><small>Copy</small></button>
+      <div class="fr-add"><input id="frAddIn" maxlength="8" placeholder="Enter a friend code" autocomplete="off" autocapitalize="characters" aria-label="Friend code"><button id="frAddBtn" class="btn small primary">Add</button></div>
+      <ul class="fr-list" id="frReqs"></ul>
+      <ul class="fr-list" id="frList"></ul>
+      <p class="fr-safe">🛡️ Voice chat only connects you with friends you have both added. Parental controls live in ⚙️ Settings.</p>
+    </aside>
+  </div>
+
+  <!-- notifications (friend requests, invites) -->
+  <div class="notes" id="notes" aria-live="polite"></div>
+
+  <!-- voice chat strip -->
+  <div class="voice-strip hidden" id="voiceStrip"></div>
+  <button class="tbtn mic hidden" id="btnMic" aria-label="Hold to talk">🎙</button>
+
+  <!-- Developer programme -->
+  <div id="devModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="devModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Make a game for PARTYVERSE</h2>
+      <p class="hint">Games on PARTYVERSE come from approved developers. Apply, tell us about your game, and once it passes review we add it to the library for everyone to play with their friends.</p>
+      <ol class="dev-steps">
+        <li><b>Apply</b> by email with your name, age if you're under 18 (we'll need a parent to say yes), and links to anything you've made.</li>
+        <li><b>Pitch your game</b>: what players do, how many can play, and a screenshot or sketch.</li>
+        <li><b>Review</b>: every game is checked for safety and fun before it goes live.</li>
+      </ol>
+      <a class="btn primary wide" href="mailto:partyverse@agentmail.to?subject=PARTYVERSE%20developer%20application&body=Name%3A%0AAbout%20me%3A%0AMy%20game%20idea%3A%0ALinks%3A%0A">✉️ Apply at partyverse@agentmail.to</a>
+      <p class="hint">Questions about anything else? The same address reaches us.</p>
     </div>
-    <div class="play-zone">
-      <div class="mode-desc"><b id="modeName">Classic</b><span id="modeDesc">Every game can come up</span></div>
-      <div class="modes" id="modePick" role="radiogroup" aria-label="Game mode"></div>
-      <button id="btnQuick" class="play-btn">PLAY</button>
+  </div>
+
+  <!-- Parental controls -->
+  <div id="parentalModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="parentalModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Parental controls</h2>
+      <div id="parGate" class="hidden">
+        <p class="hint">Enter the parent PIN to change these settings.</p>
+        <div class="row"><input id="parPin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off"><button class="btn primary" id="parUnlock">Unlock</button></div>
+      </div>
+      <div id="parForm" class="hidden">
+        <label class="lbl" for="parChat">Text chat</label>
+        <select id="parChat"><option value="full">Typed and quick chat</option><option value="quick">Quick chat phrases only</option><option value="off">Off</option></select>
+        <label class="check"><input type="checkbox" id="parVoice"> Voice chat with friends</label>
+        <label class="check"><input type="checkbox" id="parFriends"> Send and receive friend requests</label>
+        <label class="check"><input type="checkbox" id="parPublic"> Play in public games with other players</label>
+        <label class="lbl" for="parLimit">Daily play time</label>
+        <select id="parLimit"><option value="0">No limit</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option></select>
+        <p class="hint" id="parUsed"></p>
+        <label class="lbl" for="parNewPin">Parent PIN</label>
+        <input id="parNewPin" type="password" inputmode="numeric" maxlength="8" placeholder="4 to 8 digits" autocomplete="new-password">
+        <p class="hint" id="parPinState"></p>
+        <button class="btn primary wide" id="parSave">Save controls</button>
+        <p class="hint" id="parWhere"></p>
+      </div>
+      <p class="error" id="parErr"></p>
     </div>
-    <div class="help">
-      <span><kbd>WASD</kbd> move</span><span><kbd>Space</kbd> jump</span><span><kbd>Shift</kbd> dive</span><span><kbd>Q</kbd> power</span><span><kbd>Enter</kbd> chat</span><span><kbd>T</kbd> quick chat</span>
+  </div>
+  <div id="timesUpModal" class="modal hidden">
+    <div class="modal-card">
+      <h2 class="mtitle">That's today's play time</h2>
+      <p class="hint">The daily limit set in parental controls has been reached. Come back tomorrow, or ask a parent to change it.</p>
+      <button class="btn wide" data-close="timesUpModal">OK</button>
     </div>
   </div>
 
@@ -93,7 +170,7 @@
       <h2 class="mtitle">Profile</h2>
       <div id="guestName"><label class="lbl" for="nameInput">Your name</label><input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="nickname"></div>
       <div id="account" class="account"></div>
-      <div class="row"><a href="/" class="btn ghost small"><span>About PARTYVERSE</span></a></div>
+      <div class="row"><a href="/" class="btn ghost small"><span>About PARTYVERSE</span></a><a href="mailto:partyverse@agentmail.to" class="btn ghost small"><span>✉️ Contact us</span></a></div>
     </div>
   </div>
 
@@ -177,9 +254,13 @@
       <div class="theme-grid" id="themeGrid"></div>
       <label class="lbl">Graphics</label>
       <div class="seg" id="gfxSeg">
-        <button data-gfx="auto">Auto</button><button data-gfx="high">High</button><button data-gfx="low">Battery saver</button>
+        <button data-gfx="auto">Auto</button><button data-gfx="ultra">Ultra</button><button data-gfx="high">High</button><button data-gfx="balanced">Balanced</button><button data-gfx="saver">🔋 Saver</button>
       </div>
       <p class="hint" id="gfxHint">Auto picks the best setting for this device.</p>
+      <label class="lbl">Voice chat</label>
+      <div class="seg" id="voiceSeg"><button data-v="off">Off</button><button data-v="ptt">Push to talk (V)</button><button data-v="open">Open mic</button></div>
+      <p class="hint">Voice only connects with mutual friends in the same room.</p>
+      <button class="btn wide" id="btnParental">🛡️ Parental controls</button>
     </div>
   </div>
 
@@ -232,7 +313,8 @@
         <label class="check"><input type="checkbox" id="fillBots" checked> Fill empty spots with bots</label>
         <button id="btnStart" class="btn green"><span>Start</span></button>
       </div>
-      <div class="row"><button id="btnAvatar2" class="btn small blue"><span>🎨 Avatar</span></button><button id="btnLeave" class="btn small red"><span>Leave</span></button></div>
+      <div class="row"><button id="btnVoiceRoom" class="btn small"><span>🎙 Voice off</span></button><button id="btnFriendsRoom" class="btn small"><span>👥 Friends</span></button></div>
+        <div class="row"><button id="btnAvatar2" class="btn small blue"><span>🎨 Avatar</span></button><button id="btnLeave" class="btn small red"><span>Leave</span></button></div>
     </div>
   </div>
 
@@ -304,6 +386,7 @@
     <button id="btnPower" class="tbtn power" aria-label="Power"><span class="ico">💨</span><span class="cd"></span></button>
     <button id="btnDive" class="tbtn" aria-label="Dive">DIVE</button>
     <button id="btnJump" class="tbtn big" aria-label="Jump">JUMP</button>
+    <button id="btnFly" class="tbtn small fly" aria-label="Fly">✈️</button>
   </div>
 
   <div id="wallet" class="wallet hidden"></div>
@@ -321,7 +404,7 @@
       <div class="boost"><i id="boostFill"></i></div>
       <div class="sp-sub"><button class="car-btn" id="carBtn" aria-label="Switch car"><span id="carName">Roadster</span> <kbd>C</kbd></button><span id="chargeTag" class="charge"></span></div>
     </div>
-    <div class="drive-keys"><span><kbd>W</kbd><kbd>S</kbd> drive</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>Space</kbd> drift</span><span><kbd>Shift</kbd> boost</span><span><kbd>Q</kbd> horn</span></div>
+    <div class="drive-keys"><span><kbd>W</kbd><kbd>S</kbd> drive</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>Space</kbd> drift</span><span><kbd>Shift</kbd> boost</span><span><kbd>Q</kbd> horn</span><span class="flykey"><kbd>F</kbd> fly (Roadster)</span><span class="flyonly"><kbd>Space</kbd><kbd>X</kbd> climb, dive</span></div>
   </div>
   <button id="btnMute" class="mute" title="Sound">🔊</button>
   <button id="btnSettings" class="mute settings" title="Settings" aria-label="Settings">⚙️</button>

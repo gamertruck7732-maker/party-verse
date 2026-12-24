@@ -53,9 +53,9 @@ const placeBulbs = () => {
 };
 placeBulbs(); addEventListener('resize', () => { clearTimeout(placeBulbs.t); placeBulbs.t = setTimeout(placeBulbs, 150); });
 
-const channels = ['doordash', 'tiledrop', 'blockparty', 'gauntlet', 'bumper', 'hub'];
-const big = new Set(['hub', 'tiledrop', 'gauntlet', 'doordash', 'blockparty', 'bumper']);
-const names = { hub: ['The lobby', 'Hang out'], ...Object.fromEntries(Object.entries(INFO).map(([k, g]) => [k, [g.name, TYPE[g.type]]])) };
+const channels = ['citydrive', 'doordash', 'tiledrop', 'blockparty', 'gauntlet', 'bumper', 'hub'];
+const big = new Set(['citydrive', 'hub', 'tiledrop', 'gauntlet', 'doordash', 'blockparty', 'bumper']);
+const names = { citydrive: ['City Drive', 'Free roam'], hub: ['The lobby', 'Hang out'], ...Object.fromEntries(Object.entries(INFO).map(([k, g]) => [k, [g.name, TYPE[g.type]]])) };
 channels.forEach(c => { const im = new Image(); im.src = `/img/maps/${c}${big.has(c) ? '-lg' : ''}.webp`; });   // warm the cache
 let ch = 0;
 const tv = document.querySelector('.tv');

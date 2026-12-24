@@ -37,6 +37,7 @@ function fromRow(raw) {
     id: r.$id, username: r.username, coins: r.coins ?? 0, xp: r.xp ?? 0, wins: r.wins ?? 0, shows: r.shows ?? 0,
     rounds: r.rounds ?? 0, qualified: r.qualified ?? 0, lastDaily: r.lastDaily || '',
     owned: parse(r.owned, []), avatar: parse(r.avatar, DEFAULT_AVATAR), quests: parse(r.quests, null),
+    social: parse(r.social, { f: [], b: [] }), parental: parse(r.parental, null),
   };
 }
 function toRow(p) {
@@ -44,11 +45,13 @@ function toRow(p) {
     username: p.username, coins: p.coins, xp: p.xp, wins: p.wins, shows: p.shows, rounds: p.rounds, qualified: p.qualified,
     lastDaily: p.lastDaily, owned: JSON.stringify(p.owned), avatar: JSON.stringify(p.avatar),
     quests: JSON.stringify(p.quests || null),
+    social: JSON.stringify(p.social || { f: [], b: [] }), parental: JSON.stringify(p.parental || null),
   };
 }
 export const levelOf = (p) => levelFromXp(p.xp);
 export const access = (p) => p ? { signedIn: true, owned: p.owned, level: levelOf(p) } : { signedIn: false };
-export const publicProfile = (p) => p && ({ ...p, level: levelOf(p), quests: dailyQuests(p), giftWait: giftWait(p) });
+// never send the parental PIN hash back to the browser
+export const publicProfile = (p) => p && ({ ...p, level: levelOf(p), quests: dailyQuests(p), giftWait: giftWait(p), parental: p.parental ? { ...p.parental, pin: undefined, salt: undefined, locked: !!p.parental.pin } : null });
 
 // ---------- daily quests: 3 per player per day, picked deterministically ----------
 const QUEST_KEYS = Object.keys(QUESTS);

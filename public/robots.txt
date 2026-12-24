@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://party-verse-09i7.onrender.com/sitemap.xml

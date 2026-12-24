@@ -274,7 +274,7 @@ export const SHOP_ITEMS = {
   toys: [['kite', 'Kite', 8, null], ['teddy', 'Teddy bear', 10, null], ['rccar', 'Remote-control car', 20, null]],
   icecream: [['cone', 'Ice cream cone', 4, 'run'], ['sundae', 'Sundae', 8, 'run']],
   arcade: [['tokens', 'Arcade tokens', 5, null]],
-  service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow'], ['fetch', 'Bring my car to me', 5, 'fetch']],   // when your battery runs out, or you left the car behind
+  service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow']],   // when your battery runs out
 };
 
 // shops along a SHOPS block: 4 on the north side and 4 on the south, numbered along their street

@@ -29,8 +29,8 @@ Free roam for up to an hour (`citydrive`, its own mode). Players can join a runn
   than any car could be), and pays coins. Shop prices (`SHOP_ITEMS`) are checked on the server too (`spend` message).
 - **London**: 18 real landmarks (Big Ben, the London Eye, the Shard, Tower Bridge, St Paul's, Buckingham Palace, Trafalgar Square,
   Piccadilly Circus and more) and the River Thames. **The Underground** (`TUBE`, `TUBE_SEQ`, `tubeTrip` in citylayout.js): 36
-  stations on 8 colour-coded lines; the planner prefers fewer changes. Walk to a roundel and take the Tube; your car stays put
-  (🚚 Bring my car costs 5 coins). The tow truck (5 coins) rescues you when the battery is flat.
+  stations on 8 colour-coded lines; the planner prefers fewer changes. Walk to a roundel and take the Tube; your car stays put,
+  and 🚗 (get in) brings it to the street beside you wherever you are. The tow truck (5 coins) rescues you when the battery is flat.
 - **Jobs**: delivery driver, taxi driver, postal worker, bus driver, pizza delivery, barista, tour guide, Supercharger engineer and
   dog walker. On-foot jobs (`foot: true`) are checked on the server.
 - **Tutorial**: the first time you play, a coach card walks you through driving, battery, the phone, directions, getting out and

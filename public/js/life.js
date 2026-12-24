@@ -193,7 +193,8 @@ export class Life {
     if (!doorOnly && this.onFoot && this.near) return this.enter(this.near);
     if (this.onFoot) {
       const p = this.parked; if (!p) return;
-      if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.toast('Walk back to your car to get in', 1800); return; }
+      // too far to walk back? your car pulls up on the street beside you
+      if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.fetched(true); Object.assign(p, this.parked); }
       this.onFoot = false; this.parked = null; this.level.extra = []; this.level.boxesAt = null;
       c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
       this.drive.camYaw = this.input.yaw;
@@ -318,7 +319,7 @@ export class Life {
     this.$('placeBody').innerHTML = `<div class="pl-head"><span class="pl-ico tube-ico"><i></i></span><div><h2>${esc(here.name)}</h2><p>${here.lines.map(chip).join(' ')}</p></div></div>
       <input class="ph-q" id="tubeQ" placeholder="Where to?" autocomplete="off">
       <ol class="tube-list" id="tubeList">${trips.map(({ s, t }) => `<li><button data-to="${s.id}"><b>${esc(s.name)}</b><span>${t.lines.map(chip).join(' ')}</span><em>${t.stops} stop${t.stops === 1 ? '' : 's'}${t.lines.length > 1 ? ` · ${t.lines.length - 1} change${t.lines.length > 2 ? 's' : ''}` : ''}</em></button></li>`).join('')}</ol>
-      <p class="hint">Your car stays parked here. Ride back, or use 🚚 Bring my car in 📱 Home.</p>`;
+      <p class="hint">Your car stays parked here. Tap 🚗 when you come out and it will pull up beside you.</p>`;
     const q = this.$('tubeQ'); q.addEventListener('keydown', (e) => e.stopPropagation());
     q.addEventListener('input', () => { const v = q.value.toLowerCase(); this.$('tubeList').querySelectorAll('li').forEach(li => { li.style.display = li.textContent.toLowerCase().includes(v) ? '' : 'none'; }); });
     this.$('placeBody').querySelectorAll('[data-to]').forEach(b => b.onclick = () => this.ride(here, C.TUBE_BY_ID[b.dataset.to]));
@@ -340,15 +341,14 @@ export class Life {
       setTimeout(() => { this.show('tubeRide', false); this.riding = false; this.say(`${to.name}. Please take all your belongings with you.`); this.toast(`🚇 ${to.name}`, 2200); if (this.dest) this.reroute(); }, 500);
     }, ms);
   }
-  // the car is far away (you took the Tube): pay 5 coins to have it brought to the nearest road
-  fetchCar() { this.net.send({ t: 'spend', cat: 'service', item: 'fetch' }); }
-  fetched() {
+  // bring the car to the nearest street lane beside you
+  fetched(quiet) {
     const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
     const a = { x: C.roadAt(ri) + C.LANE, z: w.z, ry: 0 }, b = { x: w.x, z: C.roadAt(rj) - C.LANE, ry: Math.PI / 2 };
     const p = [a, b].filter(q => !C.overWater(q.x, q.z)).sort((m, n) => Math.hypot(m.x - w.x, m.z - w.z) - Math.hypot(n.x - w.x, n.z - w.z))[0] || a;
     const c = this.drive.car; c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
     this.parked = { x: p.x, z: p.z, ry: p.ry, type: c.type }; this.level.extra = [{ x: p.x, z: p.z, hx: 1, hz: 2.4, ry: p.ry, top: 1.7 }]; this.level.boxesAt = null;
-    this.toast('🚗 Your car is waiting on the street next to you', 3000);
+    this.toast(quiet ? '🚗 Your car pulled up beside you' : '🚗 Your car is waiting on the street next to you', 2400);
   }
   placeAction(a, p) {
     if (a === 'avatar') { this.show('placeModal', false); this.openAvatar(); }
@@ -400,7 +400,6 @@ export class Life {
   onSpent(m) {
     if (m.err) { this.towing = false; return this.toast(m.err, 3000); }
     if (m.fx === 'tow') { this.onAccount?.(m); this.sfx.coin?.(); return this.towed(); }
-    if (m.fx === 'fetch') { this.onAccount?.(m); this.sfx.coin?.(); return this.fetched(); }
     this.onAccount?.(m);
     const now = Date.now();
     if (m.fx === 'run') { this.buffs.run = now + 3 * 60e3; this.toast(`😋 ${m.name}. You feel full of energy: run faster for 3 minutes`, 3000); }
@@ -507,7 +506,7 @@ export class Life {
       { t: 'Get out and walk', x: touch ? 'Stop the car, then tap 🚪 to get out.' : 'Stop the car, then press E (or click 🚪) to get out.', hl: 'lfDoor', done: () => this.onFoot },
       { t: 'Walk about', x: touch ? 'Use the stick to walk. Shops, cafés and 🚇 Tube stations show a Go in button when you\u2019re close.' : 'WASD to walk, Shift to run, Space to jump. Shops, cafés and 🚇 Tube stations show a Go in button when you\u2019re close.', done: () => Math.hypot(this.walker.x - this.cs.x, this.walker.z - this.cs.z) > 10 },
       { t: 'Earn coins', x: 'Open 📱 Jobs and pick a job, like bus driver or dog walker. Every shift pays coins you can spend in the shops.', btn: 'Got it' },
-      { t: 'You\u2019re all set!', x: touch ? 'Tap 🚗 next to your car to get back in. Have fun exploring London!' : 'Press E next to your car to get back in. Have fun exploring London!', btn: 'Finish' },
+      { t: 'You\u2019re all set!', x: touch ? 'Tap 🚗 to get back in. If you\u2019ve walked away, your car comes to you. Have fun exploring London!' : 'Press E (or click 🚗) to get back in. If you\u2019ve walked away, your car comes to you. Have fun exploring London!', btn: 'Finish' },
     ];
   }
   coachStart() { if (!this.on) return; this.coach = { i: -1, steps: this.coachSteps() }; this.coachNext(); }
@@ -540,11 +539,11 @@ export class Life {
   paintHomePane() {
     const h = this.home, P = this.pos();
     this.$('homePane').innerHTML = `<div class="pj-mine"><span class="ji">🏠</span><div><b>${esc(h.address)}</b><p>${esc(h.district)} · ${fmtDist(Math.hypot(h.x - P.x, h.z - P.z))} away</p></div></div>
-      <div class="pl-acts">${this.onFoot && this.parked && Math.hypot(this.parked.x - P.x, this.parked.z - P.z) > 80 ? '<button class="btn primary" data-h="fetch">🚚 Bring my car here · 5 🪙</button>' : ''}<button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
+      <div class="pl-acts"><button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
       <p class="hint">Park outside your front door to charge from your home charger. Your home is picked from your friend code, so it's the same on every device and friends can visit.</p>
       <div class="pl-acts"><button class="btn" data-h="tut">🎓 Replay the tutorial</button></div>
       <h3 class="ph-h">Sights visited</h3><p class="hint">${this.visited.size} of ${SIGHTS}. ${this.visited.size < SIGHTS ? 'Tap 🏛️ Sights in Maps to find the rest.' : 'You\u2019ve seen them all!'}</p>`;
-    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'fetch') { this.fetchCar(); this.show('phone', false); } else if (a === 'tut') { this.show('phone', false); this.coachStart(); } else if (a === 'share') this.placeAction('share'); else this.moveHouse(); });
+    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'tut') { this.show('phone', false); this.coachStart(); } else if (a === 'share') this.placeAction('share'); else this.moveHouse(); });
   }
 
   // ---------- phone ----------

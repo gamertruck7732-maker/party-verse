@@ -35,21 +35,43 @@ function noise(d = 0.2, v = 0.3, hp = 800) {
   src.connect(f); f.connect(g); g.connect(master);
   src.start();
 }
-// EV motor: a soft whine that rises with speed (two detuned oscillators through a lowpass)
-let hum = null;
+// EV motor. Electric cars don't vroom: there's no engine firing, so instead of a low, buzzy rumble you hear
+//  - the motor and inverter whine: near-pure tones that climb from a few hundred Hz to ~2 kHz with speed,
+//    a little louder when you're accelerating hard,
+//  - the low-speed pedestrian warning hum (what EVs play below ~20 km/h so people hear them coming),
+//  - and, at speed, mostly tyre roar and wind.
+let hum = null, lastSpeed = 0;
 export function setHum(speed, boosting) {
   if (!ctx) return;
-  if (speed == null) { if (hum) { hum.g.gain.setTargetAtTime(0, ctx.currentTime, 0.1); } return; }
+  if (speed == null) { if (hum) { const t = ctx.currentTime; hum.wg.gain.setTargetAtTime(0, t, 0.1); hum.ag.gain.setTargetAtTime(0, t, 0.1); hum.rg.gain.setTargetAtTime(0, t, 0.1); } return; }
   if (!hum) {
-    const g = ctx.createGain(), f = ctx.createBiquadFilter(), o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0;
-    o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); o1.start(); o2.start();
-    hum = { g, f, o1, o2 };
+    const osc = (type, dest) => { const o = ctx.createOscillator(); o.type = type; o.connect(dest); o.start(); return o; };
+    // whine: a sine plus a quieter tone at a gear-mesh ratio, through a gentle bandpass
+    const wg = ctx.createGain(), wf = ctx.createBiquadFilter(); wf.type = 'bandpass'; wf.Q.value = 0.7; wf.frequency.value = 900; wg.gain.value = 0;
+    const w2 = ctx.createGain(); w2.gain.value = 0.35;
+    const o1 = osc('sine', wf), o2 = osc('sine', w2); w2.connect(wf); wf.connect(wg); wg.connect(master);
+    // pedestrian warning hum: soft and low, only at walking pace
+    const ag = ctx.createGain(), af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 600; ag.gain.value = 0;
+    const a1 = osc('triangle', af), a2 = osc('sine', af); af.connect(ag); ag.connect(master);
+    // tyres and wind: filtered noise that grows with speed
+    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let b0 = 0; for (let i = 0; i < len; i++) { b0 = 0.985 * b0 + 0.15 * (Math.random() * 2 - 1); d[i] = b0; }   // soft brown-ish noise
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const rf = ctx.createBiquadFilter(), rg = ctx.createGain(); rf.type = 'lowpass'; rf.frequency.value = 300; rg.gain.value = 0;
+    src.connect(rf); rf.connect(rg); rg.connect(master); src.start();
+    hum = { wg, wf, o1, o2, ag, a1, a2, rf, rg };
   }
-  const t = ctx.currentTime, base = 70 + speed * 9;
-  hum.o1.frequency.setTargetAtTime(base, t, 0.08); hum.o2.frequency.setTargetAtTime(base * 2.01, t, 0.08);
-  hum.f.frequency.setTargetAtTime(500 + speed * 40 + (boosting ? 900 : 0), t, 0.1);
-  hum.g.gain.setTargetAtTime(Math.min(0.09, 0.025 + speed * 0.0016) * (boosting ? 1.5 : 1), t, 0.1);
+  const t = ctx.currentTime, v = Math.max(0, speed), acc = Math.max(0, v - lastSpeed); lastSpeed = v;
+  const f = 280 + v * 46 + (boosting ? 180 : 0);
+  hum.o1.frequency.setTargetAtTime(f, t, 0.06); hum.o2.frequency.setTargetAtTime(f * 1.52, t, 0.06);
+  hum.wf.frequency.setTargetAtTime(f * 1.1, t, 0.08);
+  const load = Math.min(1, acc * 12);                  // pulling hard: the whine comes up
+  hum.wg.gain.setTargetAtTime(Math.min(0.05, (v > 0.3 ? 0.008 : 0) + v * 0.0007 + load * 0.02) * (boosting ? 1.4 : 1), t, 0.08);
+  const slow = v < 6 ? 1 - v / 6 : 0;                  // fades out by ~20 km/h, like the real thing
+  hum.a1.frequency.setTargetAtTime(190 + v * 14, t, 0.1); hum.a2.frequency.setTargetAtTime(287 + v * 21, t, 0.1);
+  hum.ag.gain.setTargetAtTime(v > 0.2 ? 0.022 * slow : 0, t, 0.12);
+  hum.rf.frequency.setTargetAtTime(220 + v * 28, t, 0.15);
+  hum.rg.gain.setTargetAtTime(Math.min(0.16, v * v * 0.00013), t, 0.15);
 }
 export const sfx = {
   horn: () => { tone({ f: 392, d: 0.45, type: 'square', v: 0.12 }); tone({ f: 494, d: 0.45, type: 'square', v: 0.1 }); },

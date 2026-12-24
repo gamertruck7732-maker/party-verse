@@ -3,7 +3,8 @@
 // turn-by-turn directions (spoken, if you like). The city itself is in levels/city.js.
 import * as THREE from 'three';
 import * as C from './levels/citylayout.js';
-import { CARS, carOf, setFlying, FLY_CEIL } from './vehicle.js';
+import { CARS, carOf, setFlying, FLY_CEIL, buildCar } from './vehicle.js';
+import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
 
 const MPH = 2.237;
 const RANGE = 9000;               // metres on a full battery at normal speed
@@ -74,7 +75,7 @@ export class Life {
     $('lfPhone').onclick = () => this.openPhone();
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
-    $('lfPromptBtn').onclick = () => this.near && this.enter(this.near);
+    $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.goIn(this.near));
     $('lfNavX').onclick = () => { if (this.auto) this.toggleAuto(false); this.clearRoute(); };
     $('lfTowBtn').onclick = () => this.tow();
     $('lfTowX').onclick = () => { this.towDismissed = true; this.show('lfTow', false); };
@@ -117,6 +118,7 @@ export class Life {
   }
   stop() {
     if (!this.on) return;
+    if (this.inside) this.goOut(true);
     this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
     document.body.classList.remove('life', 'on-foot');
     this.show('phone', false); this.show('placeModal', false);
@@ -161,12 +163,12 @@ export class Life {
     if (act.jump && w.onGround) { w.vy = 5.2; w.onGround = false; this.sfx.jump?.(); }
     w.vy -= 18 * h;
     let nx = w.x + w.vx * h, nz = w.z + w.vz * h;
-    if (C.overWater(nx, w.z)) nx = w.x; if (C.overWater(nx, nz)) nz = w.z;
-    const lim = C.HALF - 1; nx = Math.max(-lim, Math.min(lim, nx)); nz = Math.max(-lim, Math.min(lim, nz));
+    const ins = this.inside;
+    if (!ins) { if (C.overWater(nx, w.z)) nx = w.x; if (C.overWater(nx, nz)) nz = w.z; const lim = C.HALF - 1; nx = Math.max(-lim, Math.min(lim, nx)); nz = Math.max(-lim, Math.min(lim, nz)); }
     // buildings and parked cars: push out of boxes taller than a step
     const r = 0.38;
-    const boxes = this.level.world.boxes, movers = this.level.world.movers;
-    let floor = this.slabAt(nx, nz);
+    const boxes = ins ? ins.boxes : this.level.world.boxes, movers = ins ? [] : this.level.world.movers;
+    let floor = ins ? ins.Y : this.slabAt(nx, nz);
     for (const list of [boxes, movers]) for (const b of list) {
       const cs = Math.cos(b.ry || 0), sn = Math.sin(b.ry || 0), lx = (nx - b.x) * cs - (nz - b.z) * sn, lz = (nx - b.x) * sn + (nz - b.z) * cs;
       if (Math.abs(lx) > b.hx + r || Math.abs(lz) > b.hz + r) continue;
@@ -196,7 +198,7 @@ export class Life {
       if (!this.dest || !this.path) { this.toast('🤖 Pick a destination in Maps, then turn on self-driving', 2800); this.openPhone('maps'); return; }
     }
     this.auto = on;
-    this.ap = on ? { final: { ...this.dest }, mode: null, check: 0, stuck: 0 } : null;
+    this.ap = on ? { final: { ...this.dest }, mode: null, check: 0, stuck: 0, used: [] } : null;
     if (!on && c?.flying && c.y > 1) this.toast('🤖 Self-driving off: you\u2019re flying. Hold X to come down', 2800);
     else this.toast(on ? `🤖 Self-driving to ${this.dest.name}. Steer or brake to take over` : '🤖 Self-driving off', 2600);
     if (on) this.say(`Self-driving engaged. Heading to ${this.dest.name}.`);
@@ -216,6 +218,26 @@ export class Life {
     let L = 0; for (let k = Math.max(0, this.pidx || 0); k < pts.length - 1; k++) L += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
     return L;
   }
+  // the Supercharger that gets you furthest towards where you're going, that you can still reach,
+  // and that isn't one you've just charged at
+  autoCharger(final) {
+    const c = this.drive.car, air = this.ap.mode === 'air', k = air ? 2.6 : 1.35;
+    const reach = this.battery / this.autoNeed(1) / k - 150;
+    const here = Math.hypot(final.x - c.x, final.z - c.z), used = this.ap.used;
+    const all = C.placesNear(c.x, c.z, 'supercharger', 200, 120);
+    let best = null, bs = Infinity;
+    for (const ch of all) {
+      if (used.includes(ch.id)) continue;
+      const d = Math.hypot(ch.x - c.x, ch.z - c.z), left = Math.hypot(final.x - ch.x, final.z - ch.z);
+      if (d > reach) continue;
+      if (left > here - 300 && left > 400) continue;      // must move you meaningfully closer
+      const score = left + d * 0.15;                     // furthest along, without a big detour
+      if (score < bs) { bs = score; best = ch; }
+    }
+    if (best) return best;
+    // nothing along the way in range: the nearest one you haven't just used
+    return all.filter(ch => !used.includes(ch.id)).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0] || null;
+  }
   autoCtrl(user, h) {
     const c = this.drive.car, ap = this.ap, spec = carOf(c.type), TOP = spec.top / 3.6;
     if (!this.auto || !ap) return user;
@@ -227,10 +249,13 @@ export class Life {
 
     // charging in a bay: wait until there's enough for the rest of the trip, then carry on
     if (ap.phase === 'charge') {
-      const need = Math.min(1, this.autoNeed(Math.hypot(ap.final.x - c.x, ap.final.z - c.z) * 1.35) + 0.15);
-      if (this.battery >= need || this.battery >= 0.999) {
+      const k = spec.flies && Math.hypot(ap.final.x - c.x, ap.final.z - c.z) > 450 ? 2.6 : 1.35;
+      const need = Math.min(1, this.autoNeed(Math.hypot(ap.final.x - c.x, ap.final.z - c.z) * k + 700));
+      if (this.battery >= need || this.battery >= 0.995) {
+        ap.used.push(ap.toCharger.id); if (ap.used.length > 6) ap.used.shift();
+        ap.check = 8;                                    // give it a moment before checking again
         ap.phase = null; ap.toCharger = null; ap.mode = null;
-        this.toast(`🔋 Charged to ${Math.round(this.battery * 100)}%. Continuing to ${ap.final.name}`, 3000);
+        this.toast(this.battery < need ? `🔋 Fully charged. ${ap.final.name} is a long way, so I'll stop again on the way` : `🔋 Charged to ${Math.round(this.battery * 100)}%. Continuing to ${ap.final.name}`, 3400);
         this.say(`Charged. Continuing to ${ap.final.name}.`);
         this.setDest(ap.final);
       }
@@ -261,11 +286,11 @@ export class Life {
     if (ap.check <= 0 && this.dest && !ap.toCharger) {
       ap.check = 2;
       const left = this.autoRemaining(T);
-      if (this.battery < this.autoNeed(left + 400) && this.battery < 0.95) {
-        const ch = C.placesNear(c.x, c.z, 'supercharger', 1, 60)[0];
+      if (this.battery < this.autoNeed(left + 400) && this.battery < 0.4) {   // drive on, then charge on the way
+        const ch = this.autoCharger(ap.final);
         if (ch) {
           ap.toCharger = ch; ap.mode = null;
-          this.toast(`🔋 Not enough charge to reach ${ap.final.name}. Stopping at ${ch.name} first`, 3600);
+          this.toast(`🔋 Not enough charge to reach ${ap.final.name}. Stopping on the way at ${ch.name}`, 3600);
           this.say(`Battery low. Stopping at ${ch.name} to charge.`);
           this.setDest(ch); return BRAKE;
         }
@@ -353,8 +378,9 @@ export class Life {
   action(doorOnly = false) {
     if (!this.on) return;
     const c = this.drive.car;
-    if (!doorOnly && this.onFoot && this.near) return this.enter(this.near);
+    if (!doorOnly && this.onFoot && this.near) return this.near.inSpot ? this.useSpot(this.near) : this.goIn(this.near);
     if (this.onFoot) {
+      if (this.inside) this.goOut(true);
       const p = this.parked; if (!p) return;
       // too far to walk back? your car pulls up on the street beside you
       if (Math.hypot(this.walker.x - p.x, this.walker.z - p.z) > 5) { this.fetched(true); Object.assign(p, this.parked); }
@@ -427,6 +453,15 @@ export class Life {
     const L = C.locate(P.x, P.z);
     this.$('lfStreet').textContent = L.park || L.street; this.$('lfArea').textContent = L.district;
     // things you can go into
+    if (this.inside) {
+      const I = this.inside, lx = P.x - I.ox, lz = P.z - I.oz;
+      let best = null; for (const s of I.I.spots) { const d = Math.hypot(s.x - lx, s.z - lz); if (d < s.r && (!best || d < best.d)) best = { ...s, d }; }
+      this.$('lfStreet').textContent = `Inside ${I.p.name}`;
+      this.near = best ? { inSpot: true, ...best, name: best.label } : null;
+      this.show('lfPrompt', !!best);
+      if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = best.act === 'exit' ? 'Go out' : 'Go'; }
+      return;
+    }
     const R = this.onFoot ? 4.5 : 9, c = this.drive.car;
     let near = null;
     if (this.onFoot || c.speed < 2.5) {
@@ -900,6 +935,26 @@ export class Life {
     }
     const t = this.destPoint(); this.beacon.position.set(t.x, 45, t.z);
   }
+  // flying: no roads, just a straight line to the destination and which way to turn to face it
+  guideAir(P, car) {
+    const $ = this.$, d = this.dest, t = this.destPoint();
+    if (!this.airNav) { this.airNav = true; this.say(`Flying direct to ${d.name}.`); }
+    this.path = [[P.x, P.z], [t.x, t.z]]; this.pidx = 0;
+    if (this.ribbonMesh) this.ribbonMesh.visible = false;
+    const D = Math.hypot(t.x - P.x, t.z - P.z);
+    let w = Math.atan2(t.x - P.x, t.z - P.z) - car.ry; w = ((w % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+    if (D < 14) {
+      if (car.y < 6 && !d.job) { this.say(`You have arrived at ${d.name}.`); this.toast(`🏁 You've arrived at ${d.name}`, 2400); return this.clearRoute(); }
+      $('lfArrow').textContent = '⬇'; $('lfDist').textContent = `${Math.round(car.y)} m up`; $('lfStep').textContent = `You're above ${d.name}. Come down to land`;
+      $('lfEta').textContent = this.auto ? '🤖 Landing…' : 'Hold X to descend';
+      return;
+    }
+    const a = Math.abs(w), side = w > 0 ? 'left' : 'right';
+    const arrow = a < 0.3 ? '⬆' : a > 2.5 ? '⬇' : a < 1.2 ? (w > 0 ? '↖' : '↗') : (w > 0 ? '⬅' : '➡');
+    const step = a < 0.3 ? `Fly straight to ${d.name}` : a > 2.5 ? `${d.name} is behind you. Turn round` : `Turn ${side} towards ${d.name}`;
+    $('lfArrow').textContent = arrow; $('lfDist').textContent = fmtDist(D); $('lfStep').textContent = step;
+    $('lfEta').textContent = `✈️ ${fmtDist(D)} as the crow flies · ${Math.max(1, Math.round(D / 40 / 60))} min flight`;
+  }
   guide(P) {
     if (!this.path || !this.dest) return;
     const d0 = this.dest;
@@ -910,6 +965,9 @@ export class Life {
       if (Math.hypot(who.x - d0.x, who.z - d0.z) > 30 && performance.now() - (this.rerouteAt || 0) > 1500) { d0.x = who.x; d0.z = who.z; return this.reroute(true); }
       if (this.beacon) this.beacon.position.set(who.x, 45, who.z);
     }
+    const car = this.drive.car;
+    if (!this.onFoot && car?.flying) return this.guideAir(P, car);
+    if (this.airNav) { this.airNav = false; if (this.ribbonMesh) this.ribbonMesh.visible = true; return this.reroute(true); }   // landed: back to road directions
     const pts = this.path;
     // progress along the route
     let best = this.pidx || 0, bd = Infinity, prog = 0;
@@ -989,6 +1047,72 @@ export class Life {
     x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '600 10px sans-serif'; x.fillText('N', S / 2, 8);
   }
   // walking camera: behind and above you, steered by mouse or finger drag
-  camera(dt) { const w = this.walker; this.input.autoFollow(w.ry, w.speed || 0, dt); this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), (this.input.zoom || 5.5), dt); }
+  camera(dt) {
+    const w = this.walker; this.input.autoFollow(w.ry, w.speed || 0, dt);
+    let pitch = Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), dist = this.input.zoom || 5.5;
+    const I = this.inside;
+    if (I) {
+      pitch = Math.max(-0.1, Math.min(0.32, pitch));
+      const yaw = this.input.yaw, ox = Math.sin(yaw) * Math.cos(pitch), oz = Math.cos(yaw) * Math.cos(pitch);
+      const lx = w.x - I.ox, lz = w.z - I.oz, hw = I.I.W / 2 - 0.35, hd = I.I.D / 2 - 0.35;
+      let m = Math.min(dist, 4.6);
+      if (ox > 0.01) m = Math.min(m, (hw - lx) / ox); if (ox < -0.01) m = Math.min(m, (-hw - lx) / ox);
+      if (oz > 0.01) m = Math.min(m, (hd - lz) / oz); if (oz < -0.01) m = Math.min(m, (-hd - lz) / oz);
+      dist = Math.max(0.6, m);
+    }
+    this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, pitch, dist, dt);
+  }
+  // ---------- going inside buildings ----------
+  fade(fn) {
+    let f = this.$('lfFade'); if (!f) { f = document.createElement('div'); f.id = 'lfFade'; document.body.appendChild(f); }
+    f.classList.add('on'); setTimeout(() => { fn(); this.world.camTarget?.set(this.walker.x, this.walker.y + 1.4, this.walker.z); setTimeout(() => f.classList.remove('on'), 120); }, 220);
+  }
+  goIn(p) {
+    const kind = roomKind(p);
+    if (!kind) return this.enter(p);
+    if (!this.onFoot) this.action(true);
+    if (!this.onFoot || this.inside || this.goingIn) return;
+    this.goingIn = true;
+    this.fade(() => {
+      this.goingIn = false;
+      const I = buildInterior(p, { low: this.world.qualityKey === 'saver', cars: CARS.length });
+      const ox = p.x, oz = p.z; I.group.position.x = ox; I.group.position.z = oz;
+      if (kind === 'cardealer') CARS.forEach((k, i) => { const m = buildCar(i, ['#e9edf2', '#c0392b', '#1f2937', '#2463b6'][i % 4]); m.position.set(-I.W / 2 + I.W * (i + 0.5) / CARS.length, 0.12, -I.D / 2 + 6); m.rotation.y = 0.6; m.traverse(o => { if (o.isMesh) o.castShadow = true; }); I.group.add(m); I.boxes.push({ x: m.position.x, z: m.position.z, hx: 1.9, hz: 1.9, top: 1.6 }); });
+      this.level.add(I.group);
+      const w = this.walker;
+      this.inside = { p, I, ox, oz, Y: INSIDE_Y, boxes: I.boxes.map(b => ({ ...b, x: b.x + ox, z: b.z + oz, top: b.top + INSIDE_Y })), from: { x: w.x, y: w.y, z: w.z, ry: w.ry }, light: [this.world.sun.intensity, this.world.hemi.intensity], fog: this.world.scene.fog ? [this.world.scene.fog.near, this.world.scene.fog.far] : null };
+      if (this.world.scene.fog) { this.world.scene.fog.near = 400; this.world.scene.fog.far = 900; }
+      this.inside.env = this.world.scene.environmentIntensity; this.world.scene.environmentIntensity = 0.12;
+      this.world.sun.intensity *= 0.18; this.world.hemi.intensity *= 0.15;
+      Object.assign(w, { x: ox + I.spawn.x, z: oz + I.spawn.z, y: INSIDE_Y, vx: 0, vz: 0, vy: 0, ry: I.spawn.ry, onGround: true });
+      this.input.yaw = 0; this.input.pitch = 0.22;
+      document.body.classList.add('indoors'); this.hideNav = true;
+      this.toast(`${p.icon || '🚪'} You're inside ${p.name}`, 2200); this.sfx.click?.();
+    });
+  }
+  goOut(now) {
+    const I = this.inside; if (!I) return;
+    const done = () => {
+      I.I.group.removeFromParent(); I.I.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose?.(); o.material?.map?.dispose(); o.material?.dispose?.(); } });
+      [this.world.sun.intensity, this.world.hemi.intensity] = I.light;
+      if (I.env != null) this.world.scene.environmentIntensity = I.env;
+      if (I.fog && this.world.scene.fog) [this.world.scene.fog.near, this.world.scene.fog.far] = I.fog;
+      const w = this.walker; Object.assign(w, { ...I.from, vx: 0, vz: 0, vy: 0, ry: I.from.ry + Math.PI, onGround: true });
+      this.input.yaw = w.ry + Math.PI;
+      this.inside = null; this.near = null; this.show('lfPrompt', false);
+      document.body.classList.remove('indoors');
+    };
+    if (now) return done();
+    this.fade(done);
+  }
+  useSpot(s) {
+    const I = this.inside; if (!I) return;
+    const p = I.p;
+    if (s.act === 'exit') return this.goOut();
+    if (s.act === 'menu') return this.enter(p);
+    if (s.act === 'tv') { this.toast(['📺 You watch a bit of telly', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)], 2400); return; }
+    if (s.act.startsWith('car:')) { const i = +s.act.slice(4); this.drive.setType(i); this.toast(`🚗 Your ${CARS[i].name} is waiting outside`, 2400); return; }
+    this.placeAction(s.act, p);
+  }
   speedLabel() { return this.onFoot ? `${(this.walker.speed * MPH).toFixed(0)}` : null; }
 }

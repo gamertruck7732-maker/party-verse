@@ -888,3 +888,8 @@ body.touch .lf-coach p { font-size: 12.5px; }
 #lfAuto.on { background: linear-gradient(135deg, #2f6fd8, #6b4bff); border-color: rgba(140, 180, 255, .8); box-shadow: 0 0 0 3px rgba(91, 140, 255, .35), var(--shadow); }
 body.self-driving .speedo { border-color: rgba(91, 140, 255, .8); box-shadow: var(--shadow), 0 0 30px rgba(91, 140, 255, .4); }
 body.self-driving .speedo::before { content: "🤖 Self-driving"; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px; background: #2f6fd8; color: #fff; font: 700 11px var(--font); white-space: nowrap; }
+/* going in and out of buildings */
+#lfFade { position: fixed; inset: 0; background: #07090d; opacity: 0; pointer-events: none; transition: opacity .2s ease; z-index: 60; }
+#lfFade.on { opacity: 1; }
+body.indoors #lfNav, body.indoors .minimap { opacity: .35; }
+@media (prefers-reduced-motion: reduce) { #lfFade { transition: none; } }

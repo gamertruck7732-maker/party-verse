@@ -7,7 +7,8 @@ import { CARS, carOf, setFlying, FLY_CEIL, buildCar } from './vehicle.js';
 import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
 
 const MPH = 2.237;
-const RANGE = 9000;               // metres on a full battery at normal speed
+const RANGE = 9000;
+const REMOTE_MPH = 25;             // top speed when you drive your car remotely               // metres on a full battery at normal speed
 const WALK = 1.9, RUN = 4.8;      // m/s
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtDist = (m) => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 9500 ? 1 : 0)} km`;
@@ -46,7 +47,13 @@ const UI = `
   <div class="sm-head"><div><b id="smTitle">Your car is on its way</b><span id="smEta">Working out the route…</span></div><button class="close" id="smHide" aria-label="Hide">✕</button></div>
   <div class="sm-cams"><figure><canvas data-cam="front" width="336" height="189"></canvas><figcaption>Front</figcaption></figure><figure><canvas data-cam="rear" width="336" height="189"></canvas><figcaption>Rear</figcaption></figure></div>
   <div class="sm-bar"><i id="smBar"></i></div>
-  <div class="sm-acts"><button class="btn" id="smCancel">Stop the car</button></div>
+  <div class="sm-acts"><button class="btn" id="smTake">🎮 Take over</button><button class="btn" id="smCancel">Stop the car</button></div>
+</div>
+<div id="remoteUI" class="remote-ui hidden" aria-label="Remote driving">
+  <div class="rm-top"><span class="rm-live">● LIVE</span><b id="rmTitle">Remote driving</b><span id="rmInfo"></span><button class="btn" id="rmExit">Stop driving</button></div>
+  <div class="rm-pad" id="rmPad" aria-label="Joystick: push up to drive, down to reverse, left and right to steer"><i id="rmKnob"></i></div>
+  <div class="rm-btns"><button class="btn" id="rmCam">📷 Chase</button><button class="btn" id="rmHorn">📯 Horn</button><button class="btn" id="rmBrake">🛑 Stop</button></div>
+  <div class="rm-speed"><b id="rmSpeed">0</b><small>mph</small></div>
 </div>
 <div id="rideChip" class="ride-chip hidden"></div><div id="basketChip" class="basket-chip hidden"></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
@@ -88,7 +95,18 @@ export class Life {
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
     $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near));
-    $('smHide').onclick = () => this.show('summonCard', false); $('smCancel').onclick = () => this.endSummon(false);
+    $('rmExit').onclick = () => this.remoteDrive(false);
+    $('rmCam').onclick = () => { const order = ['chase', 'front', 'rear']; this.remote.cam = order[(order.indexOf(this.remote.cam) + 1) % 3]; $('rmCam').textContent = `📷 ${this.remote.cam[0].toUpperCase() + this.remote.cam.slice(1)}`; };
+    $('rmHorn').onclick = () => this.sfx.horn?.();
+    $('rmBrake').onclick = () => { if (this.remote) this.remote.hold = 0.8; };
+    // the joystick: drag the knob; up drives, down reverses, sideways steers
+    { const pad = $('rmPad'), knob = $('rmKnob'); let id = null;
+      const move = (e) => { const r = pad.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } if (this.remote) { this.remote.jx = x; this.remote.jy = y; } knob.style.transform = `translate(${x * R * 0.62}px, ${y * R * 0.62}px)`; };
+      pad.addEventListener('pointerdown', (e) => { id = e.pointerId; pad.setPointerCapture(id); move(e); e.preventDefault(); });
+      pad.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+      const up = (e) => { if (e.pointerId !== id) return; id = null; if (this.remote) { this.remote.jx = 0; this.remote.jy = 0; } knob.style.transform = ''; };
+      pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up); }
+    $('smHide').onclick = () => this.show('summonCard', false); $('smCancel').onclick = () => this.endSummon(false); $('smTake').onclick = () => this.remoteDrive(true);
     $('rideYes').onclick = () => this.answerRide(true); $('rideNo').onclick = () => this.answerRide(false);
     $('lfNavX').onclick = () => { if (this.auto) this.toggleAuto(false); this.clearRoute(); };
     $('lfTowBtn').onclick = () => this.tow();
@@ -133,7 +151,7 @@ export class Life {
   stop() {
     if (!this.on) return;
     if (this.inside) this.goOut(true);
-    if (this.summon) this.endSummon(false); this.show('summonCard', false);
+    if (this.summon) this.endSummon(false); this.show('summonCard', false); if (this.remote) this.remoteDrive(false);
     if (this.riding) this.endRide(); for (const id of this.passengers.keys()) this.net.send({ t: 'car', k: 'out', to: id }); this.passengers.clear(); this.paintRideChip();
     this.world.extraViews = null; this.camMode = null; this.show('carCams', false); this.show('rideAsk', false);
     this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
@@ -176,6 +194,7 @@ export class Life {
   // walking: move the avatar, collide with buildings, cars and the river
   walkStep(h, act) {
     if (this.riding) return this.rideStep(h);
+    if (this.remote) { const w = this.walker; w.vx = w.vz = 0; w.speed = 0; return; }
     const w = this.walker, inp = this.input, mv = inp.move();
     if (this.sitting) {
       const st = this.sitting;
@@ -534,6 +553,7 @@ export class Life {
     if (!this.on) return;
     const c = this.drive.car;
     if (this.riding) return this.endRide();
+    if (this.remote) this.remoteDrive(false);
     if (!doorOnly && this.onFoot && this.near) return this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near);
     if (this.onFoot) {
       this.sentryReport();
@@ -580,9 +600,10 @@ export class Life {
     if (!this.on) return;
     if (this.world.qualityKey !== this.q) this.applyQuality();
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
-    const P = this.pos(), c = this.drive.car;
+    const c = this.drive.car, P = this.remote ? { x: c.x, z: c.z } : this.pos();
     this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
-    this.level.focus2 = this.summon ? { x: c.x, z: c.z } : this.camView && this.parked ? this.parked : null;
+    this.level.focus2 = this.remote ? { x: this.walker.x, z: this.walker.z } : this.summon ? { x: c.x, z: c.z } : this.camView && this.parked ? this.parked : null;
+    if (this.remote) this.remoteTick();
     this.level.stream(P.x, P.z, this.level.focus2 ? 2 : 1);
     if (this.inside) { const I = this.inside; I.I.update(dt, { x: this.walker.x - I.ox, z: this.walker.z - I.oz }); for (const s of I.I.spots) if (s.wprop) { s.x = s.wprop.x - I.ox; s.z = s.wprop.z - I.oz; } }
     this.t = (this.t || 0) + dt;
@@ -630,6 +651,7 @@ export class Life {
       if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = { exit: 'Go out', sit: 'Sit', stand: 'Stand', pick: 'Pick up', fridge: 'Open', pay: 'Pay', lights: 'Switch', tv: 'Switch', arcade: 'Play', brew: 'Make', avatar: 'Try on', cook: 'Cook', rest: 'Lie down' }[best.act] || 'Go'; }
       return;
     }
+    if (this.remote) { this.near = null; this.show('lfPrompt', false); return; }
     if (this.riding) { this.near = null; this.show('lfPrompt', true); this.$('lfPromptText').textContent = `🚗 Riding with ${this.riding.name}`; this.$('lfPromptBtn').textContent = 'Get out'; return; }
     const R = this.onFoot ? 4.5 : 9, c = this.drive.car;
     let near = null;
@@ -1235,6 +1257,15 @@ export class Life {
   }
   // walking camera: behind and above you, steered by mouse or finger drag
   camera(dt) {
+    if (this.remote) {
+      const c = this.drive.car, cam = this.world.camera, fx = Math.sin(c.ry), fz = Math.cos(c.ry), y = Math.max(0, c.y);
+      const P = this.remote.cam === 'chase' ? [c.x - fx * 8.5, y + 3.6, c.z - fz * 8.5, c.x + fx * 6, y + 1, c.z + fz * 6] : this.remote.cam === 'front' ? [c.x + fx * 2.5, y + 1, c.z + fz * 2.5, c.x + fx * 30, y + 0.8, c.z + fz * 30] : [c.x - fx * 2.7, y + 1.1, c.z - fz * 2.7, c.x - fx * 20, y + 0.2, c.z - fz * 20];
+      const k = 1 - Math.exp(-dt * 10); this.remote.cp = this.remote.cp || P.slice();
+      for (let i = 0; i < 6; i++) this.remote.cp[i] += (P[i] - this.remote.cp[i]) * (this.remote.cam === 'chase' ? k : 1);
+      cam.position.set(this.remote.cp[0], this.remote.cp[1], this.remote.cp[2]); cam.lookAt(this.remote.cp[3], this.remote.cp[4], this.remote.cp[5]);
+      if (this.world.sunDir) { this.world.sun.position.set(c.x + this.world.sunDir.x * 260, this.world.sunDir.y * 260, c.z + this.world.sunDir.z * 260); this.world.sun.target.position.set(c.x, 0, c.z); }
+      return;
+    }
     const w = this.walker; this.input.autoFollow(w.ry, w.speed || 0, dt);
     let pitch = Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), dist = this.input.zoom || 5.5;
     if (this.riding) { dist = Math.max(dist, 10); pitch = Math.max(0.12, pitch); }
@@ -1250,6 +1281,47 @@ export class Life {
     }
     this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, pitch, dist, dt);
   }
+  // ---------- remote driving: steer your parked car through its cameras, from wherever you are ----------
+  remoteDrive(on) {
+    const c = this.drive.car;
+    if (on) {
+      if (!this.onFoot || !this.parked || this.riding) return this.toast('Park and get out first, then drive it remotely from your phone', 2600);
+      if (this.inside) this.goOut(true);
+      if (this.summon) this.endSummon(false, '');
+      this.show('summonCard', false);
+      this.remote = { cam: 'chase', jx: 0, jy: 0, hold: 0 };
+      this.level.extra = []; this.level.boxesAt = null;
+      if (c.flying) { setFlying(c, false); this.drive.paintFly(); }
+      document.body.classList.add('remote-driving'); this.show('remoteUI', true);
+      this.$('rmTitle').textContent = `Driving your ${CARS[c.type]?.name || 'car'} remotely`; this.$('rmCam').textContent = '📷 Chase';
+      this.toast(`🎮 You're driving your car remotely. ${document.body.classList.contains('touch') ? 'Use the joystick' : 'Use WASD or the joystick'}. Max ${REMOTE_MPH} mph`, 3000); this.sfx.click?.();
+    } else if (this.remote) {
+      this.remote = null; c.vx = c.vz = 0; c.speed = 0;
+      this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
+      this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
+      document.body.classList.remove('remote-driving'); this.show('remoteUI', false);
+      this.toast('🅿️ Parked. Your car stays where you left it', 2200);
+    }
+  }
+  // controls for the car while you drive it remotely: the joystick, or keys / a controller
+  remoteCtrl() {
+    const R = this.remote, c = this.drive.car, k = this.input.drive();
+    let throttle = -R.jy, steer = R.jx;
+    if (Math.abs(R.jx) < 0.05 && Math.abs(R.jy) < 0.05) { throttle = k.throttle; steer = k.steer; }
+    const cap = REMOTE_MPH / 2.237, fwd = c.vx * Math.sin(c.ry) + c.vz * Math.cos(c.ry);
+    if (R.hold > 0) return { throttle: 0, steer: 0, brake: true, boost: false };
+    if (fwd > cap && throttle > 0) throttle = 0;               // speed limit for remote driving
+    if (fwd < -cap * 0.5 && throttle < 0) throttle = 0;
+    return { throttle, steer: Math.max(-1, Math.min(1, steer)), brake: false, boost: false, up: false, down: false };
+  }
+  remoteTick() {
+    const R = this.remote, c = this.drive.car, w = this.walker;
+    if (R.hold > 0) R.hold -= 1 / 60;
+    this.$('rmSpeed').textContent = Math.round(c.speed * 2.237);
+    this.$('rmInfo').textContent = `${fmtDist(Math.hypot(c.x - w.x, c.z - w.z))} from you · 🔋 ${Math.round(this.battery * 100)}%`;
+    if (this.battery <= 0.005) { this.remoteDrive(false); this.toast('🪫 Battery flat: remote driving stopped', 2600); }
+  }
+
   // ---------- summoning your car: it drives (or flies) itself to you ----------
   summonTarget() {
     const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
@@ -1462,7 +1534,7 @@ export class Life {
   // ---------- Sentry Mode: your parked car keeps watch ----------
   sentryArm() { this.sentrySeen.clear(); this.sentryNew = 0; }
   sentryTick() {
-    if (!LS.get('pv-sentry', true) || !this.parked || !(this.onFoot || this.riding)) return;
+    if (!LS.get('pv-sentry', true) || !this.parked || this.remote || !(this.onFoot || this.riding)) return;
     const car = this.parked, now = performance.now();
     const seen = (key, text, who, cool = 25000) => { if (now - (this.sentrySeen.get(key) || -1e9) < cool) return; this.sentrySeen.set(key, now); this.sentryEvent(text, car, who); };
     for (const q of this.players?.() || []) { if (q.id === this.riding?.id) continue; const d = Math.hypot(q.x - car.x, q.z - car.z); if (d < 4.5) seen('p' + q.id, q.walking ? `${q.name} walked up to your car` : `${q.name} drove right up to your car`, q); }
@@ -1503,7 +1575,7 @@ export class Life {
       : pas.length ? `<ul class="car-pas">${pas.map(([id, n]) => `<li>👤 ${esc(n)} <button class="btn" data-kick="${id}">Ask to get out</button></li>`).join('')}</ul>`
       : `<p class="hint">Nobody's in your car. Friends can walk up to it while you're in it and get in.</p>`);
     if (!live) html += `<p class="hint">Park and walk away, and you can watch your car's cameras live from here.</p>`;
-    if (this.parked && this.onFoot && !this.riding) html += `<h3 class="ph-h">Send it somewhere</h3><div class="pl-acts"><button class="btn" data-x="sendhome">🏠 Send it home</button><button class="btn" data-x="sendcharge">⚡ Send it to charge</button><button class="btn" data-x="summon">📲 Bring it to me</button></div><p class="hint">Or search for any place in 📱 Maps and tap 🚗 Send car.</p>`;
+    if (this.parked && this.onFoot && !this.riding) html += `<h3 class="ph-h">Send it somewhere</h3><div class="pl-acts"><button class="btn" data-x="sendhome">🏠 Send it home</button><button class="btn" data-x="sendcharge">⚡ Send it to charge</button><button class="btn" data-x="summon">📲 Bring it to me</button><button class="btn primary" data-x="remote">🎮 Drive it remotely</button></div><p class="hint">Or search for any place in 📱 Maps and tap 🚗 Send car.</p>`;
     html += `<h3 class="ph-h">Cameras</h3>${tog('pv-cams', false, '📹 Show all four cameras', 'Front, rear and both sides, live while you drive')}${tog('pv-rearcam', true, '🔙 Rear camera when reversing', 'Comes on by itself when you back up')}`;
     html += `<h3 class="ph-h">Sentry Mode</h3>${tog('pv-sentry', true, '🛡️ Sentry Mode', 'Your parked car watches while you\u2019re away, and records a still if anyone gets close')}`;
     html += this.sentry.length ? `<ul class="sentry-list">${this.sentry.map(e => `<li>${e.img ? `<img src="${e.img}" alt="${esc(e.cam)} camera still">` : '<i class="sentry-pending">📹</i>'}<div><b>${esc(e.text)}</b><small>${e.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${e.cam} camera</small></div></li>`).join('')}</ul><button class="btn" data-x="clear">Clear recordings</button>` : `<p class="hint">No recordings yet. Sentry Mode starts when you park and walk away.</p>`;
@@ -1516,6 +1588,7 @@ export class Life {
     el.querySelector('[data-x="sendhome"]')?.addEventListener('click', () => { this.show('phone', false); this.sendCar({ ...this.home, name: 'your home', side: this.home.side }); });
     el.querySelector('[data-x="sendcharge"]')?.addEventListener('click', () => { const P = this.parked, ch = C.placesNear(P.x, P.z, 'supercharger', 1, 60)[0]; this.show('phone', false); if (ch) this.sendCar(ch); else this.toast('No Supercharger found nearby', 2000); });
     el.querySelector('[data-x="summon"]')?.addEventListener('click', () => { this.show('phone', false); this.startSummon(); });
+    el.querySelector('[data-x="remote"]')?.addEventListener('click', () => { this.show('phone', false); this.remoteDrive(true); });
     el.querySelector('[data-x="watch"]')?.addEventListener('click', (e) => { const on = !this.camView; this.phoneCams(on); e.target.textContent = on ? '⏹ Stop watching' : '📹 Watch my car live'; });
     if (this.camView) { this.phoneCams(true); const wb = el.querySelector('[data-x="watch"]'); if (wb) wb.textContent = '⏹ Stop watching'; }
   }

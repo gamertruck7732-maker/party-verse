@@ -952,3 +952,19 @@ body.touch .summon-card { top: 64px; }
 #navResults li.can-send { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
 #navResults .send-car { white-space: nowrap; padding: 6px 10px; border-radius: 9px; border: 1px solid rgba(91, 140, 255, .5); background: rgba(91, 140, 255, .14); color: inherit; font: 700 12px var(--font); cursor: pointer; }
 #navResults .send-car:hover, #navResults .send-car:focus-visible { background: rgba(91, 140, 255, .3); }
+/* remote driving: the car's camera fills the screen, with a joystick */
+.remote-ui { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+.remote-ui > * { pointer-events: auto; }
+.rm-top { position: absolute; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: 14px; background: rgba(12, 14, 20, .82); color: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); white-space: nowrap; }
+.rm-top b { font-size: 15px; }
+.rm-top span { font-size: 13px; opacity: .8; }
+.rm-live { color: #ff4d4d !important; opacity: 1 !important; font-weight: 800; font-size: 11px !important; }
+.rm-pad { position: absolute; left: calc(28px + env(safe-area-inset-left)); bottom: calc(28px + env(safe-area-inset-bottom)); width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .1), rgba(255, 255, 255, .04)); border: 2px solid rgba(255, 255, 255, .35); touch-action: none; cursor: grab; display: grid; place-items: center; }
+.rm-pad::before { content: "▲\A\A▼"; white-space: pre; position: absolute; color: rgba(255, 255, 255, .45); font-size: 12px; line-height: 2.6; text-align: center; }
+.rm-pad i { width: 68px; height: 68px; border-radius: 50%; background: linear-gradient(145deg, #6f9bff, #4a6fe0); box-shadow: 0 8px 22px rgba(0, 0, 0, .4), inset 0 2px 0 rgba(255, 255, 255, .3); transition: transform .08s; }
+.rm-btns { position: absolute; right: calc(24px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 8px; }
+.rm-speed { position: absolute; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 8px 18px; border-radius: 14px; background: rgba(12, 14, 20, .78); color: #fff; text-align: center; }
+.rm-speed b { font-size: 32px; display: block; line-height: 1; }
+.rm-speed small { opacity: .7; font-size: 12px; }
+body.remote-driving #lifeHud, body.remote-driving .speedo, body.remote-driving .drive-keys, body.remote-driving #lfNav, body.remote-driving .touch-controls, body.remote-driving #touchUI { visibility: hidden; }
+@media (max-width: 640px) { .rm-top { flex-wrap: wrap; justify-content: center; white-space: normal; width: calc(100vw - 24px); } .rm-pad { width: 140px; height: 140px; } }

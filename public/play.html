@@ -88,7 +88,7 @@
     </main>
     <aside class="friends panel" id="friendsPanel" aria-label="Friends">
       <div class="fr-head"><h3>Friends</h3><span id="frCount">No friends yet</span><button class="close fr-close" id="frClose" aria-label="Close friends">✕</button></div>
-      <button class="fr-code" id="frCodeBtn" title="Copy your friend code"><span>Your friend code</span><b id="frCode">······</b><small>Copy</small></button>
+      <div class="fr-coderow"><button class="fr-code" id="frCodeBtn" title="Copy your friend code"><span>Your friend code</span><b id="frCode">······</b><small>Copy</small></button><button id="frShare" class="btn small primary fr-share" title="Share a friend link or QR code">Share</button></div>
       <div class="fr-add"><input id="frAddIn" maxlength="8" placeholder="Enter a friend code" autocomplete="off" autocapitalize="characters" aria-label="Friend code"><button id="frAddBtn" class="btn small primary">Add</button></div>
       <ul class="fr-list" id="frReqs"></ul>
       <ul class="fr-list" id="frList"></ul>
@@ -102,6 +102,23 @@
   <!-- voice chat strip -->
   <div class="voice-strip hidden" id="voiceStrip"></div>
   <button class="tbtn mic hidden" id="btnMic" aria-label="Hold to talk">🎙</button>
+
+  <!-- Share friend link -->
+  <div id="shareModal" class="modal hidden">
+    <div class="modal-card share-card">
+      <button class="close" data-close="shareModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Invite a friend</h2>
+      <p class="hint">Your friend scans the code or opens the link, then taps Add friend. You'll get the request to accept.</p>
+      <div class="share-qr"><img id="shareQr" alt="QR code for your friend link" width="200" height="200"><b id="shareCode">······</b></div>
+      <p class="share-link" id="shareLinkText"></p>
+      <div class="share-acts">
+        <button id="shareNative" class="btn primary">📤 Share…</button>
+        <button id="shareCopyLink" class="btn">🔗 Copy link</button>
+        <button id="shareCopyMsg" class="btn">💬 Copy message</button>
+        <button id="shareWa" class="btn">WhatsApp</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Developer programme -->
   <div id="devModal" class="modal hidden">

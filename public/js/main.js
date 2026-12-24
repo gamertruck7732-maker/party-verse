@@ -1450,5 +1450,11 @@ net.connect().then(async () => {
   sendHello();
   await authReady;
   await sendAuth();
+  { const qp = new URLSearchParams(location.search), fc = qp.get('friend');   // friend link or QR code
+    if (fc) {
+      history.replaceState(null, '', '/play');
+      const t0 = Date.now(), wait = () => (social.state?.code || Date.now() - t0 > 6000) ? social.fromLink(fc, qp.get('n')) : setTimeout(wait, 150);
+      wait();
+    } }
   window.__pv = { G, net, me, cam: world.camera, input, world, social, voice };   // handy for debugging in the console
 });

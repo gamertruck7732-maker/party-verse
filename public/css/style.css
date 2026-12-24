@@ -724,3 +724,16 @@ body.show-friends:not(.home) .fr-close { display: grid; }
 body.show-friends:not(.home) #menu .friends { z-index: 70; }
 .fr-list .here { font-size: 12px; font-weight: 600; color: #6ee7a8; padding: 0 6px; }
 body.show-friends:not(.home) #menu { z-index: 70; }
+/* friend link sharing */
+.fr-coderow { display: flex; gap: 8px; align-items: stretch; }
+.fr-coderow .fr-code { flex: 1; min-width: 0; }
+.fr-share { flex: none; padding-inline: 16px; }
+.share-card { max-width: 420px; text-align: center; }
+.share-qr { display: inline-grid; gap: 10px; justify-items: center; margin: 18px auto 10px; padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--hair-2), 0 18px 50px rgba(var(--tint), .25); }
+.share-qr img { width: 200px; height: 200px; display: block; image-rendering: pixelated; }
+.share-qr b { font: 700 20px var(--display); letter-spacing: .2em; color: #0a0f1a; }
+.share-link { font-size: 13px; color: var(--ink-3); word-break: break-all; margin: 6px 0 16px; }
+.share-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.share-acts .btn { justify-content: center; }
+.share-acts #shareNative { grid-column: 1 / -1; }
+.share-acts #shareNative.hidden ~ #shareWa { grid-column: 1 / -1; }

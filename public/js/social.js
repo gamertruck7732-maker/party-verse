@@ -44,6 +44,11 @@ export class Social {
     $('frAddBtn').onclick = () => this.addByCode();
     $('frAddIn').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') this.addByCode(); });
     $('frCodeBtn').onclick = () => { navigator.clipboard?.writeText(this.state.code); this.toast('Your friend code is copied'); };
+    $('frShare').onclick = () => this.openShare();
+    $('shareNative').onclick = () => navigator.share?.({ title: 'Add me on PARTYVERSE', text: this.shareText(false), url: this.shareLink() }).catch(() => {});
+    $('shareCopyLink').onclick = () => this.copy(this.shareLink(), 'Link copied');
+    $('shareCopyMsg').onclick = () => this.copy(this.shareText(true), 'Message copied');
+    $('shareWa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(this.shareText(true)), '_blank', 'noopener');
     // play-time counter: one tick a minute while in a room
     setInterval(() => {
       if (!this.inRoom?.()) return;
@@ -52,6 +57,28 @@ export class Social {
       const s = this.settings;
       if (s.limit && this.usedToday() >= s.limit) this.timesUp();
     }, 60000);
+  }
+  shareLink() { return `${location.origin}/play?friend=${this.state.code}&n=${encodeURIComponent(String(this.playerName()).slice(0, 24))}`; }
+  shareText(withLink) { return `Add me as a friend on PARTYVERSE so we can play together! My friend code is ${this.state.code}.` + (withLink ? ` ${this.shareLink()}` : ''); }
+  copy(text, msg) {
+    const done = () => this.toast(msg);
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => this.copyFallback(text, done)); else this.copyFallback(text, done);
+  }
+  copyFallback(text, done) { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch {} t.remove(); }
+  openShare() {
+    const code = this.state?.code; if (!code) return this.toast('Connecting, try again in a moment');
+    this.$('shareQr').src = `/api/qr/${code}.svg`; this.$('shareCode').textContent = code;
+    this.$('shareLinkText').textContent = this.shareLink().replace(/^https?:\/\//, '');
+    this.show('shareNative', !!navigator.share);
+    this.show('shareModal', true);
+  }
+  // someone opened a friend link (/play?friend=CODE)
+  fromLink(code, name) {
+    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) return;
+    if (code === this.state?.code) return this.toast("That's your own friend link. Share it with a friend!");
+    const who = String(name || '').replace(/[^\w .'-]/g, '').slice(0, 24) || 'A player';
+    this.notify(`👋 ${who} wants to be friends on PARTYVERSE`, [['Add friend', () => this.net.send({ t: 'frAdd', code })], ['No thanks', null]]);
   }
   addByCode() {
     const v = this.$('frAddIn').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');

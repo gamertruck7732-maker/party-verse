@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GAMES, MODES, planRound } from './games.js';
 import { createSocial } from './social.js';
+import QRCode from 'qrcode';
 let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
@@ -40,6 +41,13 @@ const server = http.createServer((req, res) => {
   let url = decodeURIComponent(req.url.split('?')[0]);
   if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url === '/api/config') return json(res, acct.publicConfig());
+  { const q = /^\/api\/qr\/([A-Z0-9]{6})\.svg$/.exec(url);   // QR code for a friend link (only our own links, so it can't be used as a general QR service)
+    if (q) {
+      const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0], host = String(req.headers.host || 'localhost').replace(/[^\w.:-]/g, '');
+      QRCode.toString(`${proto}://${host}/play?friend=${q[1]}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0a0f1aff', light: '#ffffffff' } })
+        .then(svg => { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' }); res.end(svg); }, () => { res.writeHead(500); res.end(); });
+      return;
+    } }
   if (url === '/api/stats') return json(res, { online: wss.clients.size, rooms: rooms.size });
   if (url === '/api/leaderboard') return acct.leaderboard().then(d => json(res, d), (e) => json(res, { error: e.message }, 500));
   let base = PUBLIC;

@@ -1141,7 +1141,7 @@ function frame() {
     const meIn = G.round?.status.get(net.id) === 'alive' || G.mode === 'results';
     const walking = life?.on && life.onFoot;
     if (meIn) drive.place(net.id, c.x, c.y, c.z, c.ry, { type: c.type, steer: c.steer, boosting: c.boosting, drift: c.drift, vy: c.vy, flying: c.flying }, walking ? null : me.char, dt); else drive.hide(net.id);
-    if (walking) { const w = life.walker; me.char.root.visible = true; me.char.root.scale.setScalar(1); me.char.root.position.set(w.x, w.y, w.z); me.char.root.rotation.y = w.ry; }
+    if (walking) { const w = life.walker; me.char.root.visible = !life.riding; me.char.root.scale.setScalar(1); me.char.root.position.set(w.x, w.y, w.z); me.char.root.rotation.y = w.ry; }
     const dots = [];
     for (const [id, a] of G.avatars) {
       const bot = G.bots.get(id);
@@ -1155,6 +1155,7 @@ function frame() {
         a.cx = far || a.cx == null ? tg.x : a.cx + (tg.x - a.cx) * kk; a.cz = far || a.cz == null ? tg.z : a.cz + (tg.z - a.cz) * kk;
         a.cy = a.cy == null ? tg.y : a.cy + (tg.y - a.cy) * kk; a.cr = a.cr == null ? tg.ry : angleLerp(a.cr, tg.ry, kk);
         x = a.cx; y = a.cy; z = a.cz; ry = a.cr; info = drive.info(tg.a);
+        if (tg.a === 2) { drive.hide(id); a.char.root.visible = false; continue; }   // a passenger in someone's car
         if (!(tg.a & 64)) {   // out of their car, walking about
           drive.hide(id); const root = a.char.root; root.visible = true; root.scale.setScalar(1); root.position.set(x, y, z); root.rotation.y = ry;
           const sp = a.wx == null ? 0 : Math.hypot(x - a.wx, z - a.wz) / Math.max(dt, 1e-3); a.wx = x; a.wz = z; a.wsp = (a.wsp || 0) + (sp - (a.wsp || 0)) * Math.min(1, dt * 6);
@@ -1262,7 +1263,7 @@ function frame() {
     if (G.mode === 'hub' || G.myStatus === 'alive') {
       msg.p = [me.body.pos.x, me.body.pos.y, me.body.pos.z].map(v => Math.round(v * 100) / 100);
       msg.r = Math.round(me.body.ry * 100) / 100;
-      msg.a = drive?.on ? (life?.onFoot ? 1 : carFlags(drive.car)) : flagsOf(me.body);
+      msg.a = drive?.on ? (life?.onFoot ? (life.riding ? 2 : 1) : carFlags(drive.car)) : flagsOf(me.body);
     }
     if (G.bots.size) msg.b = [...G.bots.values()].filter(b => b.status === 'alive')
       .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), b.car ? carFlags(b.car) : flagsOf(b.body)]);
@@ -1442,10 +1443,13 @@ life.players = () => {
     const info = playerInfo(id); if (!info) continue;
     const b = G.bots.get(id), x = b?.car ? b.car.x : a.cx ?? a.target?.x, z = b?.car ? b.car.z : a.cz ?? a.target?.z;
     if (x == null) continue;
-    out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) });
+    out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) && a.target.a !== 2, riding: a.target?.a === 2 });
   }
   return out;
 };
+life.isFriend = (name) => !!social?.isFriend(name);
+life.rideTarget = (id) => { const a = G.avatars.get(id); if (!a?.target || a.cx == null || G.round?.status.get(id) !== 'alive') return null; return { x: a.cx, y: a.cy, z: a.cz, ry: a.cr, driving: !!(a.target.a & 64) }; };
+net.on('car', (m) => life?.onCar(m));
 social.onNavigate = (name, check) => { if (!check) { show('phone', false); document.body.classList.remove('show-friends'); } return life.navigateTo(name, check); };
 // game controllers: say hello, and A on the home screen starts a game
 addEventListener('gamepadconnected', (e) => toast(`🎮 ${/xbox|xinput/i.test(e.gamepad.id) ? 'Xbox controller' : /playstation|dualshock|dualsense|054c/i.test(e.gamepad.id) ? 'PlayStation controller' : 'Controller'} connected. Left stick moves, A jumps or boosts, Y gets in and out, Start opens the phone`, 4200));

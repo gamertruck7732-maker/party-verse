@@ -777,6 +777,16 @@ wss.on('connection', (ws) => {
         for (const q of room.players.values()) if (!q.bot && social.chatTo(p, q, quick) && q.ws?.readyState === 1) q.ws.send(msg);
         break;
       }
+      // getting in each other's cars: ask / ok / no / leave / out (driver got out) / kick. Only to someone in your
+      // City Drive session; the driver's own game decides who's allowed in (friends, ask first, or locked).
+      case 'car': {
+        const K = ['ask', 'ok', 'no', 'leave', 'out', 'kick'];
+        if (!room || !K.includes(m.k)) break;
+        const to = room.players.get(m.to); if (!to || to === p || !to.ws) break;
+        if (now() - (p.carAt || 0) < 250) break; p.carAt = now();
+        try { to.ws.send(JSON.stringify({ t: 'car', k: m.k, from: p.id, name: p.name, why: typeof m.why === 'string' ? m.why.slice(0, 80) : undefined })); } catch {}
+        break;
+      }
       case 'emote': {
         const e = m.e | 0;
         if (room && e >= 0 && e < 8 && now() - (p.emoteAt || 0) > 800) { p.emoteAt = now(); room.broadcast({ t: 'emote', id: p.id, e }); }

@@ -25,7 +25,7 @@ const UI = `
 <div id="phone" class="modal hidden"><div class="modal-card phone-card">
   <button class="close" data-close="phone" aria-label="Close">✕</button>
   <div class="ph-batt" id="phBatt"></div>
-  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button></div>
+  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button><button data-tab="car">🚗 Car</button></div>
   <section data-pane="maps">
     <input id="navQ" class="ph-q" placeholder="Search places, addresses, streets or districts" autocomplete="off">
     <div class="ph-chips" id="navChips"></div>
@@ -34,10 +34,14 @@ const UI = `
     <label class="ph-voice"><input type="checkbox" id="navVoice"> Spoken directions</label>
   </section>
   <section data-pane="jobs" class="hidden"><div id="jobPane"></div></section>
+  <section data-pane="car" class="hidden"><div id="carPane"></div></section>
   <section data-pane="home" class="hidden"><div id="homePane"></div></section>
 </div></div>
 <div id="lfCoach" class="lf-coach hidden" role="status"><small id="lcStep"></small><b id="lcTitle"></b><p id="lcText"></p><div class="lc-acts"><button id="lcSkip" class="btn small">Skip tutorial</button><button id="lcNext" class="btn small primary">Next</button></div></div>
 <div id="tubeRide" class="tube-ride hidden"><div class="tr-roundel"><i></i><b id="trName"></b></div><p id="trLine"></p><small>Please mind the gap between the train and the platform.</small></div>
+<div id="carCams" class="car-cams hidden" aria-label="Car cameras"><figure data-cam="front"><figcaption>Front</figcaption></figure><figure data-cam="rear"><figcaption>Rear</figcaption></figure><figure data-cam="left"><figcaption>Left</figcaption></figure><figure data-cam="right"><figcaption>Right</figcaption></figure></div>
+<div id="rideAsk" class="ride-ask hidden" role="alertdialog" aria-live="assertive"><p id="rideAskText"></p><div><button class="btn primary" id="rideYes">Let them in</button><button class="btn" id="rideNo">No thanks</button></div></div>
+<div id="rideChip" class="ride-chip hidden"></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
   <button class="close" data-close="placeModal" aria-label="Close">✕</button>
   <div id="placeBody"></div>
@@ -67,6 +71,7 @@ export class Life {
     this.buffs = LS.get('pv-buffs', {}); this.visited = new Set(LS.get('pv-visited', []));
     this.voice = LS.get('pv-nav-voice', true); this.mapZoom = 1;
     this.path = null; this.dest = null; this.shift = null; this.warned = 1;
+    this.passengers = new Map(); this.riding = null; this.sentry = []; this.sentrySeen = new Map(); this.sentryNew = 0;
     this.bind();
   }
   get home() { const a = this.area; return a ? C.homeIn(this.getCode() || 'guest', a.district, a.n) : C.homeOf(this.getCode() || 'guest', this.moves); }
@@ -75,7 +80,8 @@ export class Life {
     $('lfPhone').onclick = () => this.openPhone();
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
-    $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.goIn(this.near));
+    $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near));
+    $('rideYes').onclick = () => this.answerRide(true); $('rideNo').onclick = () => this.answerRide(false);
     $('lfNavX').onclick = () => { if (this.auto) this.toggleAuto(false); this.clearRoute(); };
     $('lfTowBtn').onclick = () => this.tow();
     $('lfTowX').onclick = () => { this.towDismissed = true; this.show('lfTow', false); };
@@ -119,6 +125,8 @@ export class Life {
   stop() {
     if (!this.on) return;
     if (this.inside) this.goOut(true);
+    if (this.riding) this.endRide(); for (const id of this.passengers.keys()) this.net.send({ t: 'car', k: 'out', to: id }); this.passengers.clear(); this.paintRideChip();
+    this.world.extraViews = null; this.camMode = null; this.show('carCams', false); this.show('rideAsk', false);
     this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
     document.body.classList.remove('life', 'on-foot');
     this.show('phone', false); this.show('placeModal', false);
@@ -158,6 +166,7 @@ export class Life {
   }
   // walking: move the avatar, collide with buildings, cars and the river
   walkStep(h, act) {
+    if (this.riding) return this.rideStep(h);
     const w = this.walker, inp = this.input, mv = inp.move();
     const run = (inp.keys?.has('ShiftLeft') || inp.keys?.has('ShiftRight') || Math.hypot(mv.x, mv.z) > 0.92 && (inp.touch?.active || inp.pad) || inp.pad?.rt > 0.5) ? 1 : 0;
     const buff = (this.buffs.run > Date.now() ? 1.25 : 1) * (this.buffs.fit > Date.now() ? 1.15 : 1);
@@ -501,8 +510,10 @@ export class Life {
   action(doorOnly = false) {
     if (!this.on) return;
     const c = this.drive.car;
-    if (!doorOnly && this.onFoot && this.near) return this.near.inSpot ? this.useSpot(this.near) : this.goIn(this.near);
+    if (this.riding) return this.endRide();
+    if (!doorOnly && this.onFoot && this.near) return this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near);
     if (this.onFoot) {
+      this.sentryReport();
       if (this.inside) this.goOut(true);
       const p = this.parked; if (!p) return;
       // too far to walk back? your car pulls up on the street beside you
@@ -516,6 +527,8 @@ export class Life {
     }
     if (this.auto) this.autoOff();
     if (c.speed > 3 || c.flying || c.y > 0.6) { this.toast('Stop the car first', 1500); return; }
+    for (const id of this.passengers.keys()) this.net.send({ t: 'car', k: 'out', to: id });
+    this.passengers.clear(); this.paintRideChip(); this.sentryArm();
     // step out on the kerb side (left in London)
     this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
     const lx = Math.cos(c.ry), lz = -Math.sin(c.ry);   // the car's left
@@ -539,6 +552,7 @@ export class Life {
 
   // ---------- per frame ----------
   frame(dt) {
+    this.camsTick();
     if (!this.on) return;
     if (this.world.qualityKey !== this.q) this.applyQuality();
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
@@ -573,6 +587,7 @@ export class Life {
   }
   // 4x a second: where am I, what's near, job stops
   slow(P) {
+    this.sentryTick();
     const L = C.locate(P.x, P.z);
     this.$('lfStreet').textContent = L.park || L.street; this.$('lfArea').textContent = L.district;
     // things you can go into
@@ -585,8 +600,13 @@ export class Life {
       if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = best.act === 'exit' ? 'Go out' : 'Go'; }
       return;
     }
+    if (this.riding) { this.near = null; this.show('lfPrompt', true); this.$('lfPromptText').textContent = `🚗 Riding with ${this.riding.name}`; this.$('lfPromptBtn').textContent = 'Get out'; return; }
     const R = this.onFoot ? 4.5 : 9, c = this.drive.car;
     let near = null;
+    if (this.onFoot) {
+      let best = null; for (const q of this.players?.() || []) { if (q.bot || q.walking || q.riding) continue; const d = Math.hypot(q.x - P.x, q.z - P.z); if (d < 4.5 && (!best || d < best.d)) best = { ...q, d }; }
+      if (best) var rideNear = { kind: 'ride', id: best.id, who: best.name, name: `${best.name}'s car`, label: best.friend ? 'Friend' : '', icon: '🚗', friend: best.friend };
+    }
     if (this.onFoot || c.speed < 2.5) {
       const cands = C.placesNear(P.x, P.z, null, 6, 1);
       const h = this.home; cands.push({ ...h, kind: 'home', icon: '🏠', name: 'Your home', label: h.address, dist: Math.hypot(h.x - P.x, h.z - P.z) });
@@ -594,9 +614,10 @@ export class Life {
       for (const p of cands) { const d = Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.side != null ? Math.hypot(C.kerbOf(p).x - P.x, C.kerbOf(p).z - P.z) : 1e9); if (d < R && (!near || d < near.d)) near = { ...p, d }; }
       if (near?.kind === 'charger') near = null;     // you charge by parking, not by going in
     }
+    if (!near && rideNear) near = rideNear;
     this.near = near;
     this.show('lfPrompt', !!near);
-    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : 'Go in'; }
+    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : near.kind === 'ride' ? 'Get in' : 'Go in'; }
     // job progress
     const s = this.shift;
     if (s && s.stops[s.i]) {
@@ -905,7 +926,7 @@ export class Life {
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     document.querySelectorAll('#phone [data-pane]').forEach(s => s.classList.toggle('hidden', s.dataset.pane !== t));
     if (t === 'maps') { this.drawMap(); if (!this.$('navResults').children.length) this.chip('supercharger', false, true); }
-    else if (t === 'jobs') this.paintJobPane(); else this.paintHomePane();
+    else if (t === 'jobs') this.paintJobPane(); else if (t === 'car') this.paintCarPane(); else this.paintHomePane();
   }
   chip(k, go = false, quiet = false) {
     const P = this.pos();
@@ -1173,6 +1194,7 @@ export class Life {
   camera(dt) {
     const w = this.walker; this.input.autoFollow(w.ry, w.speed || 0, dt);
     let pitch = Math.max(-0.35, Math.min(1.2, this.input.pitch ?? 0.3)), dist = this.input.zoom || 5.5;
+    if (this.riding) { dist = Math.max(dist, 10); pitch = Math.max(0.12, pitch); }
     const I = this.inside;
     if (I) {
       pitch = Math.max(-0.1, Math.min(0.32, pitch));
@@ -1185,6 +1207,158 @@ export class Life {
     }
     this.world.follow({ x: w.x, y: w.y - 0.2, z: w.z }, this.input.yaw, pitch, dist, dt);
   }
+  // ---------- riding in a friend's car ----------
+  carLock() { return LS.get('pv-carlock', 'friends'); }       // 'friends' | 'ask' | 'locked'
+  askRide(n) {
+    if (this.riding || this.askingRide) return;
+    this.askingRide = n.id; this.net.send({ t: 'car', k: 'ask', to: n.id });
+    this.toast(`🚗 Asking ${n.who} if you can get in…`, 2400);
+    clearTimeout(this.askT); this.askT = setTimeout(() => { if (this.askingRide === n.id) { this.askingRide = null; this.toast(`${n.who} didn't answer`, 2200); } }, 16000);
+  }
+  onCar(m) {
+    if (!this.on) return;
+    if (m.k === 'ask') {
+      if (this.onFoot || this.riding) return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'is not in their car' });
+      const lock = this.carLock(), friend = !!this.isFriend?.(m.name);
+      if (lock === 'locked') { this.toast(`🔒 ${m.name} tried to get in. Your car is locked`, 3000); this.sentryEvent(`${m.name} tried to open your locked car`, this.drive.car, m.from); return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'has locked their car' }); }
+      if (this.passengers.size >= 3) return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'has a full car' });
+      if (friend && !this.rideAsk) return this.letIn(m.from, m.name);
+      if (lock === 'ask' && !this.rideAsk) {
+        this.rideAsk = m; this.$('rideAskText').textContent = `🚗 ${m.name}${friend ? ' (friend)' : ''} wants to get in your car`; this.show('rideAsk', true); this.sfx.click?.();
+        clearTimeout(this.rideAskT); this.rideAskT = setTimeout(() => this.answerRide(false), 15000);
+        return;
+      }
+      return this.net.send({ t: 'car', k: 'no', to: m.from, why: friend ? 'is busy' : 'only lets friends in' });
+    }
+    if (m.k === 'ok' && this.askingRide === m.from) return this.startRide(m.from, m.name);
+    if (m.k === 'no' && this.askingRide === m.from) { this.askingRide = null; return this.toast(`🚫 ${m.name} ${m.why || 'said no'}`, 2800); }
+    if (m.k === 'leave' && this.passengers.has(m.from)) { this.passengers.delete(m.from); this.toast(`👋 ${m.name} got out`, 2000); return this.paintRideChip(); }
+    if ((m.k === 'out' || m.k === 'kick') && this.riding?.id === m.from) return this.endRide(true, m.k === 'kick' ? `${m.name} asked you to get out` : `${m.name} got out, so you did too`);
+  }
+  letIn(id, name) {
+    this.passengers.set(id, name); this.net.send({ t: 'car', k: 'ok', to: id });
+    this.toast(`👋 ${name} got in your car`, 2400); this.sfx.click?.(); this.paintRideChip();
+    if (this.$('carPane') && !this.$('phone').classList.contains('hidden')) this.paintCarPane();
+  }
+  answerRide(yes) {
+    const m = this.rideAsk; if (!m) return;
+    this.rideAsk = null; clearTimeout(this.rideAskT); this.show('rideAsk', false);
+    if (yes && !this.onFoot) this.letIn(m.from, m.name); else this.net.send({ t: 'car', k: 'no', to: m.from, why: 'said no' });
+  }
+  startRide(id, name) {
+    this.askingRide = null; clearTimeout(this.askT);
+    if (this.inside) this.goOut(true);
+    this.riding = { id, name };
+    this.sentryArm();
+    this.toast(`🚗 You're riding with ${name}. ${document.body.classList.contains('touch') ? 'Tap Get out' : 'Press E'} to get out`, 3200); this.sfx.click?.();
+    this.paintRideChip();
+  }
+  rideStep() {
+    const r = this.riding, t = this.rideTarget?.(r.id), w = this.walker;
+    if (!t) return this.endRide(true, `${r.name} has left the city`);
+    if (!t.driving) return this.endRide(true, `${r.name} got out, so you did too`);
+    Object.assign(w, { x: t.x, y: Math.max(0, t.y) + 0.4, z: t.z, ry: t.ry, vx: 0, vz: 0, vy: 0, speed: 0, onGround: true });
+  }
+  endRide(quiet, msg) {
+    const r = this.riding; if (!r) return;
+    this.riding = null;
+    if (!quiet) this.net.send({ t: 'car', k: 'leave', to: r.id });
+    // step out onto the pavement side
+    const w = this.walker, lx = Math.cos(w.ry), lz = -Math.sin(w.ry);
+    let ox = w.x + lx * 2.3, oz = w.z + lz * 2.3;
+    found: for (const s of [1, -1]) for (let d = 2.3; d <= 7.5; d += 0.5) { const px = w.x + s * lx * d, pz = w.z + s * lz * d; if (this.slabAt(px, pz) > 0) { ox = px; oz = pz; break found; } }
+    Object.assign(w, { x: ox, z: oz, y: this.slabAt(ox, oz), vx: 0, vz: 0, vy: 0, onGround: true });
+    this.toast(msg || '🚪 You got out', 2400);
+    this.paintRideChip();
+  }
+  paintRideChip() {
+    const el = this.$('rideChip');
+    const txt = this.riding ? `🚗 Riding with ${this.riding.name}` : this.passengers.size ? `👥 ${[...this.passengers.values()].join(', ')}` : '';
+    el.textContent = txt; this.show('rideChip', !!txt);
+  }
+
+  // ---------- car cameras ----------
+  camsTick() {
+    const c = this.drive.car, el = this.$('carCams');
+    if (!el || !c) return;
+    const driving = !this.onFoot && !this.riding && this.on;
+    const fwd = c.vx * Math.sin(c.ry) + c.vz * Math.cos(c.ry);
+    const all = driving && LS.get('pv-cams', false) && this.world.qualityKey !== 'saver';
+    const rear = driving && !all && LS.get('pv-rearcam', true) && fwd < -0.4;
+    const mode = all ? 'all' : rear ? 'rear' : null;
+    if (mode !== this.camMode) {
+      this.camMode = mode; el.classList.toggle('hidden', !mode); el.classList.toggle('rear-only', mode === 'rear');
+      this.world.extraViews = mode ? () => this.renderCams() : null;
+    }
+  }
+  carCam(which, src = this.drive.car) {
+    this.camObjs = this.camObjs || {};
+    const K = this.camObjs[which] || (this.camObjs[which] = new THREE.PerspectiveCamera(which === 'rear' ? 100 : 75, 16 / 9, 0.1, 900));
+    const fx = Math.sin(src.ry), fz = Math.cos(src.ry), lx = fz, lz = -fx, y = Math.max(0, src.y || 0);
+    const at = (f, l, h) => [src.x + fx * f + lx * l, y + h, src.z + fz * f + lz * l];
+    const P = { front: [at(0.5, 0, 1.6), at(30, 0, 1.2)], rear: [at(-2.7, 0, 1.0), at(-20, 0, 0.1)], left: [at(0.7, 1.2, 1.05), at(-22, 4, 0.8)], right: [at(0.7, -1.2, 1.05), at(-22, -4, 0.8)] }[which];
+    K.position.set(...P[0]); K.lookAt(...P[1]);
+    return K;
+  }
+  renderCams() {
+    const views = [];
+    for (const f of this.$('carCams').querySelectorAll('figure')) {
+      if (f.offsetParent === null) continue;
+      const r = f.getBoundingClientRect(); if (r.width < 10) continue;
+      views.push({ cam: this.carCam(f.dataset.cam), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    if (views.length) this.world.renderViews(views);
+  }
+
+  // ---------- Sentry Mode: your parked car keeps watch ----------
+  sentryArm() { this.sentrySeen.clear(); this.sentryNew = 0; }
+  sentryTick() {
+    if (!LS.get('pv-sentry', true) || !this.parked || !(this.onFoot || this.riding)) return;
+    const car = this.parked, now = performance.now();
+    const seen = (key, text, who, cool = 25000) => { if (now - (this.sentrySeen.get(key) || -1e9) < cool) return; this.sentrySeen.set(key, now); this.sentryEvent(text, car, who); };
+    for (const q of this.players?.() || []) { if (q.id === this.riding?.id) continue; const d = Math.hypot(q.x - car.x, q.z - car.z); if (d < 4.5) seen('p' + q.id, q.walking ? `${q.name} walked up to your car` : `${q.name} drove right up to your car`, q); }
+    (this.level.traffic || []).forEach((v, i) => { if (v.active && Math.hypot(v.x - car.x, v.z - car.z) < 3) seen('t' + i, v.kind === 'bus' ? 'A bus brushed past your car' : 'A car came very close to your car', v, 40000); });
+    for (const [i, p] of (this.level.peds?.list || []).entries()) if (p.i >= 0 && Math.hypot(p.x - car.x, p.z - car.z) < 1.4) { seen('w' + i, 'Someone stopped right next to your car', p, 90000); break; }
+  }
+  // record it: a still from the car camera that faces them
+  sentryEvent(text, car, who) {
+    const tx = who?.x ?? car.x + Math.sin(car.ry || 0) * 5, tz = who?.z ?? car.z + Math.cos(car.ry || 0) * 5;
+    const ang = Math.atan2(tx - car.x, tz - car.z) - (car.ry || 0), a = ((ang % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+    const which = Math.abs(a) < Math.PI / 4 ? 'front' : Math.abs(a) > Math.PI * 3 / 4 ? 'rear' : a > 0 ? 'left' : 'right';
+    const cam = this.carCam(which, { x: car.x, y: 0, z: car.z, ry: car.ry || 0 });
+    cam.lookAt(tx, 1, tz);
+    const item = { at: new Date(), text, cam: which, img: null };
+    this.sentry.unshift(item); if (this.sentry.length > 12) this.sentry.pop();
+    this.world.beforeRender = () => { this.world.beforeRender = null; try { item.img = this.world.snapshot(cam); } catch {} if (!this.$('phone').classList.contains('hidden')) this.paintCarPane(); };
+    if (this.parked && (this.onFoot || this.riding)) this.sentryNew++;
+    this.toast(`🛡️ Sentry Mode: ${text}`, 2800); this.sfx.click?.();
+  }
+  sentryReport() {
+    if (this.sentryNew > 0) this.toast(`🛡️ ${this.sentryNew} Sentry ${this.sentryNew === 1 ? 'recording' : 'recordings'} while you were away. See 📱 Car`, 3600);
+    this.sentryNew = 0;
+  }
+  paintCarPane() {
+    const lock = this.carLock(), opt = (v, icon, t, sub) => `<button class="car-opt${lock === v ? ' on' : ''}" data-lock="${v}" aria-pressed="${lock === v}"><b>${icon} ${t}</b><small>${sub}</small></button>`;
+    const tog = (k, d, t, sub) => `<label class="car-tog"><input type="checkbox" data-set="${k}"${LS.get(k, d) ? ' checked' : ''}><span><b>${t}</b><small>${sub}</small></span></label>`;
+    const pas = [...this.passengers.entries()];
+    let html = `<h3 class="ph-h">Who can get in</h3><div class="car-opts">
+      ${opt('friends', '🤝', 'Friends', 'Friends get straight in. Others can\u2019t')}
+      ${opt('ask', '✋', 'Ask me', 'Friends get straight in. Anyone else has to ask')}
+      ${opt('locked', '🔒', 'Locked', 'Nobody else gets in')}</div>`;
+    html += `<h3 class="ph-h">Passengers</h3>` + (this.riding ? `<p class="hint">You're riding in ${esc(this.riding.name)}'s car. <button class="btn" data-x="getout">Get out</button></p>`
+      : pas.length ? `<ul class="car-pas">${pas.map(([id, n]) => `<li>👤 ${esc(n)} <button class="btn" data-kick="${id}">Ask to get out</button></li>`).join('')}</ul>`
+      : `<p class="hint">Nobody's in your car. Friends can walk up to it while you're in it and get in.</p>`);
+    html += `<h3 class="ph-h">Cameras</h3>${tog('pv-cams', false, '📹 Show all four cameras', 'Front, rear and both sides, live while you drive')}${tog('pv-rearcam', true, '🔙 Rear camera when reversing', 'Comes on by itself when you back up')}`;
+    html += `<h3 class="ph-h">Sentry Mode</h3>${tog('pv-sentry', true, '🛡️ Sentry Mode', 'Your parked car watches while you\u2019re away, and records a still if anyone gets close')}`;
+    html += this.sentry.length ? `<ul class="sentry-list">${this.sentry.map(e => `<li>${e.img ? `<img src="${e.img}" alt="${esc(e.cam)} camera still">` : '<i class="sentry-pending">📹</i>'}<div><b>${esc(e.text)}</b><small>${e.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${e.cam} camera</small></div></li>`).join('')}</ul><button class="btn" data-x="clear">Clear recordings</button>` : `<p class="hint">No recordings yet. Sentry Mode starts when you park and walk away.</p>`;
+    const el = this.$('carPane'); el.innerHTML = html;
+    el.querySelectorAll('[data-lock]').forEach(b => b.onclick = () => { LS.set('pv-carlock', b.dataset.lock); this.paintCarPane(); });
+    el.querySelectorAll('[data-set]').forEach(b => b.onchange = () => { LS.set(b.dataset.set, b.checked); this.camMode = undefined; });
+    el.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { const id = b.dataset.kick; this.net.send({ t: 'car', k: 'kick', to: id }); this.passengers.delete(id); this.paintRideChip(); this.paintCarPane(); });
+    el.querySelector('[data-x="getout"]')?.addEventListener('click', () => { this.show('phone', false); this.endRide(); });
+    el.querySelector('[data-x="clear"]')?.addEventListener('click', () => { this.sentry = []; this.paintCarPane(); });
+  }
+
   // ---------- going inside buildings ----------
   fade(fn) {
     let f = this.$('lfFade'); if (!f) { f = document.createElement('div'); f.id = 'lfFade'; document.body.appendChild(f); }

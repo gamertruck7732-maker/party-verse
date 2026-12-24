@@ -893,3 +893,31 @@ body.self-driving .speedo::before { content: "🤖 Self-driving"; position: abso
 #lfFade.on { opacity: 1; }
 body.indoors #lfNav, body.indoors .minimap { opacity: .35; }
 @media (prefers-reduced-motion: reduce) { #lfFade { transition: none; } }
+/* car cameras: the views are drawn by the 3D renderer into these frames */
+.car-cams { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 220px); gap: 6px; z-index: 5; pointer-events: none; }
+.car-cams figure { position: relative; margin: 0; aspect-ratio: 16 / 9; border-radius: 10px; outline: 2px solid rgba(255, 255, 255, .75); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); overflow: hidden; }
+.car-cams figcaption { position: absolute; left: 6px; top: 5px; padding: 1px 7px; border-radius: 6px; background: rgba(10, 12, 16, .65); color: #fff; font: 700 11px var(--font); }
+.car-cams figure::after { content: ""; position: absolute; right: 7px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; }
+.car-cams.rear-only { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(150px + env(safe-area-inset-bottom)); grid-template-columns: 340px; }
+.car-cams.rear-only figure:not([data-cam="rear"]) { display: none; }
+body.touch .car-cams { grid-template-columns: repeat(2, 140px); bottom: calc(150px + env(safe-area-inset-bottom)); }
+body.touch .car-cams.rear-only { grid-template-columns: 240px; bottom: calc(190px + env(safe-area-inset-bottom)); }
+/* someone wants to get in */
+.ride-ask { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 40; background: var(--panel, #161a22); color: var(--ink, #fff); border: 1px solid rgba(255, 255, 255, .14); border-radius: 14px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); text-align: center; max-width: min(92vw, 420px); }
+.ride-ask p { margin: 0 0 10px; font-weight: 700; }
+.ride-ask div { display: flex; gap: 8px; justify-content: center; }
+.ride-chip { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(128px + env(safe-area-inset-bottom)); z-index: 6; padding: 5px 12px; border-radius: 999px; background: rgba(16, 19, 26, .82); color: #fff; font: 700 13px var(--font); pointer-events: none; }
+/* Car tab */
+.car-opts { display: grid; gap: 6px; }
+.car-opt { display: grid; text-align: left; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); color: inherit; font: inherit; cursor: pointer; }
+.car-opt.on { border-color: #5b8cff; background: rgba(91, 140, 255, .16); }
+.car-opt small, .car-tog small { opacity: .72; font-size: 12px; }
+.car-tog { display: flex; gap: 10px; align-items: flex-start; padding: 8px 2px; cursor: pointer; }
+.car-tog span { display: grid; gap: 2px; }
+.car-tog input { margin-top: 3px; width: 18px; height: 18px; accent-color: #5b8cff; }
+.car-pas { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.car-pas li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sentry-list { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 8px; }
+.sentry-list li { display: grid; grid-template-columns: 128px 1fr; gap: 10px; align-items: center; }
+.sentry-list img, .sentry-pending { width: 128px; aspect-ratio: 16 / 9; border-radius: 8px; object-fit: cover; background: #0b0e14; display: grid; place-items: center; font-style: normal; }
+.sentry-list small { display: block; opacity: .7; font-size: 12px; margin-top: 2px; }

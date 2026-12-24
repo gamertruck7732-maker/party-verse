@@ -836,3 +836,14 @@ body.touch .lf-nav.hidden ~ .lf-job, body.touch .lf-job { left: calc(14px + env(
   .ph-chips button { padding: 5px 9px; font-size: 12px; }
 }
 body:not(.on-foot) .lf-prompt .btn::after { content: ""; }
+/* battery chip in the location card: visible in the car and on foot, on every screen size */
+.lf-batt { display: flex; align-items: center; gap: 8px; margin-top: 6px; font: 650 12px var(--font); color: var(--ink); }
+.lf-batt i { position: relative; width: 34px; height: 14px; border-radius: 4px; border: 1.5px solid rgba(255, 255, 255, .7); padding: 1.5px; flex: none; }
+.lf-batt i::after { content: ""; position: absolute; right: -4px; top: 3.5px; width: 2.5px; height: 5px; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .7); }
+.lf-batt b { display: block; height: 100%; border-radius: 2px; background: #36e3a1; transition: width .4s; }
+.lf-batt.low b { background: #ffb547; } .lf-batt.crit b { background: #ff5470; } .lf-batt.crit span { color: #ff8a9c; }
+.lf-batt.chg b { background: linear-gradient(90deg, #36e3a1, #9effd0); animation: chg 1.4s linear infinite; background-size: 200% 100%; }
+@keyframes chg { to { background-position: -200% 0; } }
+body.touch .lf-batt { margin-top: 3px; font-size: 11px; } body.touch .lf-batt i { width: 28px; height: 12px; }
+.ph-batt { font-size: 13px; color: var(--ink-2); margin: 0 48px 8px 2px; }
+body.touch .lf-btns { top: calc(140px + env(safe-area-inset-top)); } body.touch .lf-job, body.touch .lf-nav.hidden ~ .lf-job { top: calc(196px + env(safe-area-inset-top)); }

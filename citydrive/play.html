@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Play City Drive</title>
+  <meta name="theme-color" content="#2a2d32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    html, body { margin: 0; height: 100%; background: #2a2d32; overflow: hidden; font: 600 14px -apple-system, "Segoe UI", system-ui, sans-serif; }
+    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+    .back { position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; display: flex; gap: 6px; opacity: .35; transition: opacity .2s; }
+    .back:hover, .back:focus-within { opacity: 1; }
+    .back a { color: #17191c; background: #e8b923; text-decoration: none; padding: 6px 12px; border-radius: 8px; }
+    .back a + a { background: #f6f6f2; }
+  </style>
+</head>
+<body>
+  <iframe id="game" title="City Drive" allow="fullscreen; microphone; autoplay; clipboard-write; gamepad; screen-wake-lock" allowfullscreen></iframe>
+  <div class="back"><a href="/">← City Drive</a><a id="direct" target="_blank" rel="noopener">Open full page</a></div>
+  <script>
+    // the game runs on PARTYVERSE; ?mode=drive&go=1 drops you straight into the city
+    const GAME = 'https://party-verse-09i7.onrender.com/play?mode=drive&go=1';
+    document.getElementById('game').src = GAME;
+    document.getElementById('direct').href = GAME;
+  </script>
+</body>
+</html>

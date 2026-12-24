@@ -1498,6 +1498,8 @@ net.connect().then(async () => {
   sendHello();
   await authReady;
   await sendAuth();
+  // links from the City Drive website (?mode=drive&go=1) start the game straight away
+  if (new URLSearchParams(location.search).get('go') === '1' && !new URLSearchParams(location.search).get('room')) { history.replaceState(null, '', '/play'); setTimeout(() => $('btnQuick').click(), 400); }
   { const qp = new URLSearchParams(location.search), fc = qp.get('friend');   // friend link or QR code
     if (fc) {
       history.replaceState(null, '', '/play');

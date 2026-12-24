@@ -14,7 +14,7 @@ const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v 
 
 const UI = `
 <div id="lifeHud" class="life-hud">
-  <div class="lf-where"><b id="lfStreet">…</b><span id="lfArea"></span></div>
+  <div class="lf-where"><b id="lfStreet">…</b><span id="lfArea"></span><div class="lf-batt" id="lfBatt" title="Your car's battery"><i><b id="lfBattBar"></b></i><span id="lfBattTxt"></span></div></div>
   <div class="lf-nav hidden" id="lfNav"><i id="lfArrow">⬆</i><div><b id="lfDist"></b><span id="lfStep"></span><small id="lfEta"></small></div><button id="lfNavX" aria-label="End route">✕</button></div>
   <div class="lf-job hidden" id="lfJob"></div>
   <div class="lf-prompt hidden" id="lfPrompt"><span id="lfPromptText"></span><button id="lfPromptBtn" class="btn small primary">Go in</button></div>
@@ -22,6 +22,7 @@ const UI = `
 </div>
 <div id="phone" class="modal hidden"><div class="modal-card phone-card">
   <button class="close" data-close="phone" aria-label="Close">✕</button>
+  <div class="ph-batt" id="phBatt"></div>
   <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button></div>
   <section data-pane="maps">
     <input id="navQ" class="ph-q" placeholder="Search places, addresses, streets or districts" autocomplete="off">
@@ -223,6 +224,10 @@ export class Life {
     this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
     this.$('boostFill').style.transform = `scaleX(${this.battery.toFixed(3)})`;
     this.$('speedo').classList.toggle('low-batt', this.battery < 0.15);
+    // the battery chip: always on screen, in the car or on foot, on every device
+    this.$('lfBattBar').style.width = `${Math.max(2, pct)}%`;
+    this.$('lfBattTxt').textContent = c.charging ? `⚡ ${pct}% · charging` : `${pct}% · ${fmtDist(this.battery * RANGE)}${this.onFoot ? ' (car)' : ''}`;
+    const bt = this.$('lfBatt'); bt.classList.toggle('low', this.battery < 0.2); bt.classList.toggle('crit', this.battery < 0.08); bt.classList.toggle('chg', !!c.charging);
     this.$('speedo').classList.toggle('charging', !!c.charging);
     if (!this.onFoot && this.battery < this.warned - 0.05 && [0.2, 0.1, 0.05].some(v => this.battery < v && this.warned >= v)) {
       this.warned = this.battery;
@@ -381,7 +386,7 @@ export class Life {
   }
 
   // ---------- phone ----------
-  openPhone(tab = 'maps') { this.show('phone', true); this.tab(tab); }
+  openPhone(tab = 'maps') { const pct = Math.round(this.battery * 100); this.$('phBatt').textContent = `🔋 Car battery ${pct}% · about ${fmtDist(this.battery * RANGE)} of range`; this.show('phone', true); this.tab(tab); }
   tab(t) {
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     document.querySelectorAll('#phone [data-pane]').forEach(s => s.classList.toggle('hidden', s.dataset.pane !== t));

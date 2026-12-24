@@ -1,0 +1,99 @@
+/* City Drive website. The page is the road: asphalt, double yellow lines and lane markings.
+   The content sits on white street-sign plates; the logo is a London street-name sign. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url(/fonts/barlow-condensed-latin-800-normal.woff2) format("woff2"); }
+@font-face { font-family: "Google Sans Flex"; font-weight: 1 1000; font-display: swap; src: url(/fonts/google-sans-flex-latin-wght-normal.woff2) format("woff2-variations"), url(/fonts/google-sans-flex-latin-wght-normal.woff2) format("woff2"); }
+:root {
+  --asphalt: #2a2d32; --asphalt-2: #32363c; --asphalt-3: #3b4047;
+  --sign: #f6f6f2; --ink: #17191c; --ink-2: #4a4f57; --on-road: #e9eaea; --on-road-2: #b3b8bf;
+  --red: #c8102e; --yellow: #e8b923; --kerb: #a7a39b; --green: #36b37e;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Google Sans Flex", "Segoe UI", Roboto, system-ui, sans-serif;
+  --wrap: 1140px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; background: var(--asphalt); -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+body { margin: 0; font: 17px/1.6 var(--font); color: var(--on-road); background: var(--asphalt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 800; line-height: 1.02; letter-spacing: 0.005em; }
+h2 { font-size: clamp(38px, 5vw, 60px); }
+h3 { font-size: 26px; font-weight: 700; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--yellow); color: var(--ink); padding: 8px 14px; border-radius: 6px; z-index: 9; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; border-radius: 4px; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 28px; }
+.sub { color: var(--on-road-2); font-size: 18px; max-width: 56ch; margin-top: 16px; }
+
+/* buttons: the go button is a give-way yellow plate */
+.go, .ghost { display: inline-flex; align-items: center; justify-content: center; font: 800 22px/1 var(--display); letter-spacing: .02em; text-decoration: none; padding: 16px 28px; border-radius: 10px; transition: transform .15s, box-shadow .15s, background .15s; }
+.go { background: var(--yellow); color: var(--ink); box-shadow: 0 4px 0 #a88310, 0 12px 30px rgba(232, 185, 35, .25); }
+.go:hover { transform: translateY(-2px); box-shadow: 0 6px 0 #a88310, 0 16px 36px rgba(232, 185, 35, .3); }
+.go:active { transform: translateY(2px); box-shadow: 0 2px 0 #a88310; }
+.go.small { font-size: 18px; padding: 10px 18px; }
+.ghost { border: 2px solid rgba(255, 255, 255, .35); color: var(--on-road); }
+.ghost:hover { border-color: var(--on-road); }
+
+/* header */
+.top { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; gap: 24px; padding: 14px max(24px, calc((100vw - var(--wrap)) / 2 + 28px)); transition: background .25s, padding .25s; }
+.top.scrolled { background: rgba(34, 36, 40, .92); backdrop-filter: blur(10px); padding-block: 9px; box-shadow: 0 1px 0 rgba(255, 255, 255, .06); }
+.brand svg { display: block; width: 150px; height: auto; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .35)); }
+.top nav { display: flex; gap: 4px; margin-left: auto; }
+.top nav a { text-decoration: none; font-weight: 600; font-size: 15px; color: var(--on-road-2); padding: 8px 12px; border-radius: 8px; }
+.top nav a:hover { color: var(--on-road); background: rgba(255, 255, 255, .06); }
+@media (max-width: 760px) { .top nav { display: none; } .top .go.small { margin-left: auto; } .brand svg { width: 120px; } }
+
+/* hero: the big street sign, the one loud thing on the page */
+.hero { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr); gap: 56px; align-items: center; max-width: calc(var(--wrap) + 80px); margin: 0 auto; padding: 140px 28px 80px; }
+.plate { display: block; width: min(100%, 560px); height: auto; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .45)); transform: rotate(-1.2deg); }
+.lede { font-size: 20px; color: var(--on-road); margin-top: 30px; max-width: 46ch; }
+.ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 30px; }
+.fine { margin-top: 16px; font-size: 14px; color: var(--on-road-2); }
+.hero-shot { margin: 0; position: relative; border-radius: 14px; overflow: hidden; box-shadow: 0 30px 70px rgba(0, 0, 0, .5); outline: 6px solid var(--sign); }
+.hero-shot figcaption { position: absolute; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; background: rgba(23, 25, 28, .78); font: 600 14px var(--font); color: #fff; }
+.hero-shot .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); }
+@media (max-width: 940px) { .hero { grid-template-columns: 1fr; padding-top: 110px; gap: 36px; } }
+
+/* lane markings and double yellow lines */
+.lane { height: 10px; margin: 0 auto; max-width: var(--wrap); background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .85) 0 60px, transparent 60px 120px); opacity: .7; border-radius: 2px; }
+.band { padding: 100px 0; position: relative; }
+.band::before { content: ""; position: absolute; left: max(10px, calc((100vw - var(--wrap)) / 2 - 18px)); top: 0; bottom: 0; width: 14px; background: linear-gradient(90deg, var(--yellow) 0 4px, transparent 4px 10px, var(--yellow) 10px 14px); opacity: .85; }
+.band.road { background: var(--asphalt-2); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; gap: 36px; } .band::before { display: none; } }
+
+/* the A–Z index: on a white plate, with dotted leaders like a street atlas */
+.atoz { background: var(--sign); color: var(--ink); border-radius: 12px; padding: 24px 26px; box-shadow: 0 20px 40px rgba(0, 0, 0, .35); outline: 3px solid var(--ink); outline-offset: -11px; }
+.atoz h3 { padding: 2px 4px 12px; border-bottom: 2px solid var(--ink); margin-bottom: 10px; }
+.atoz ol, .index { list-style: none; margin: 0; padding: 0; }
+.atoz ol { columns: 2; column-gap: 26px; padding: 0 4px; }
+.atoz li, .index li { display: flex; align-items: baseline; gap: 6px; break-inside: avoid; }
+.atoz li { font: 600 17px/1.75 var(--display); }
+.atoz li i, .index li i { flex: 1; border-bottom: 2px dotted currentColor; opacity: .3; transform: translateY(-4px); }
+.atoz li b { font-weight: 800; color: var(--red); }
+@media (max-width: 480px) { .atoz ol { columns: 1; } }
+
+/* things to do */
+.todo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 44px; }
+.todo article { background: var(--sign); color: var(--ink); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 36px rgba(0, 0, 0, .3); }
+.todo img { aspect-ratio: 16 / 10; object-fit: cover; width: 100%; }
+.todo h3 { padding: 18px 20px 0; }
+.todo p { padding: 8px 20px 22px; color: var(--ink-2); font-size: 16px; }
+@media (max-width: 900px) { .todo { grid-template-columns: 1fr; } }
+.index { margin-top: 44px; max-width: 760px; }
+.index li { padding: 10px 0; font-size: 17px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.index li b { font: 700 19px var(--display); color: var(--yellow); white-space: nowrap; }
+
+/* parents */
+.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.ticks li { background: var(--asphalt-3); border-radius: 10px; padding: 16px 18px 16px 52px; position: relative; color: var(--on-road-2); }
+.ticks li::before { content: ""; position: absolute; left: 16px; top: 18px; width: 22px; height: 22px; border-radius: 50%; background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.ticks b { color: var(--on-road); }
+
+.final { text-align: center; padding: 110px 28px 120px; display: grid; justify-items: center; gap: 26px; }
+.plate.small { width: min(80vw, 340px); transform: rotate(1deg); }
+.foot { padding: 30px max(24px, calc((100vw - var(--wrap)) / 2 + 28px)); border-top: 1px solid rgba(255, 255, 255, .08); color: var(--on-road-2); font-size: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }

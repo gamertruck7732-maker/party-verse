@@ -43,6 +43,30 @@ export class Input {
     this.yaw -= dx * 0.005;
     this.pitch = Math.max(-0.2, Math.min(1.2, this.pitch + dy * 0.004));
   }
+  // Game controllers (standard mapping: Xbox, PlayStation, Switch Pro and most others).
+  // Left stick moves or steers, right stick looks, A jump/boost, B dive/drift, X power/horn, Y get in or out,
+  // RT/LT accelerate/brake, LB switch car, RB fly, Start phone, Back quick chat, d-pad emotes.
+  pollPad() {
+    const now = performance.now(), dt = Math.min(0.05, (now - (this.padT || now)) / 1000); this.padT = now;
+    const gp = [...(navigator.getGamepads?.() || [])].find(p => p && p.connected);
+    if (!gp) { this.pad = null; this.padPrev = null; return; }
+    const dz = (v) => Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84;
+    const b = (i) => !!gp.buttons[i]?.pressed, v = (i) => gp.buttons[i]?.value || 0;
+    const P = this.pad = { lx: dz(gp.axes[0] || 0), ly: dz(gp.axes[1] || 0), rx: dz(gp.axes[2] || 0), ry: dz(gp.axes[3] || 0),
+      a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), lt: v(6), rt: v(7), back: b(8), start: b(9), up: b(12), down: b(13), left: b(14), right: b(15) };
+    const prev = this.padPrev || {}, edge = (k) => P[k] && !prev[k];
+    if (this.enabled) {
+      if (edge('a')) this.jumpPressed = true;
+      if (edge('b')) this.divePressed = true;
+      if (edge('x')) this.powerPressed = true;
+      ['up', 'right', 'down', 'left'].forEach((k, n) => { if (edge(k)) this.emotePressed = n; });
+    }
+    const tap = (code, key) => { dispatchEvent(new KeyboardEvent('keydown', { code, key })); setTimeout(() => dispatchEvent(new KeyboardEvent('keyup', { code, key })), 30); };
+    if (edge('y')) tap('KeyE', 'e'); if (edge('start')) tap('KeyM', 'm'); if (edge('lb')) tap('KeyC', 'c'); if (edge('rb')) tap('KeyF', 'f'); if (edge('back')) tap('KeyT', 't');
+    for (const k of ['a', 'b', 'x', 'y', 'start']) if (edge(k)) this.onPad?.(k);
+    if (P.rx || P.ry) this.look(P.rx * 820 * dt, P.ry * 420 * dt);
+    this.padPrev = P;
+  }
   // Auto camera: swing round behind a character facing `ry` as it moves forward. Waits after you drag to look
   // around, never spins when you walk towards the camera, and barely turns while you strafe.
   autoFollow(ry, speed, dt) {
@@ -137,6 +161,7 @@ export class Input {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) s -= 1;
     if (this.touch.active) { f = -this.touch.y; s = this.touch.x; }
+    if (this.pad && (this.pad.lx || this.pad.ly)) { f = -this.pad.ly; s = this.pad.lx; }
     const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; }
     // camera looks along (-sin yaw, -cos yaw)
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
@@ -153,15 +178,18 @@ export class Input {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) s += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) s -= 1;
     if (this.touch.active) { f = Math.abs(this.touch.y) > 0.2 ? -this.touch.y : 0; s = Math.abs(this.touch.x) > 0.12 ? this.touch.x : 0; }
-    const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.touchJump;
-    if (this.touch.active || this.touchJump) f = Math.max(f, boost ? 1 : f);
-    const up = this.keys.has('Space') || !!this.touchJump, down = this.keys.has('KeyX') || this.keys.has('ControlLeft') || this.keys.has('ControlRight') || !!this.touchDive;
-    return { throttle: Math.max(-1, Math.min(1, f)), steer: Math.max(-1, Math.min(1, s)), brake: this.keys.has('Space') || !!this.touchDive, boost, up, down };
+    const P = this.pad;
+    if (P) { if (P.rt || P.lt) f = P.rt - P.lt; else if (Math.abs(P.ly) > 0.3) f = -P.ly; if (P.lx) s = P.lx; }
+    const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.touchJump || !!P?.a;
+    if (this.touch.active || this.touchJump || P?.a) f = Math.max(f, boost ? 1 : f);
+    const up = this.keys.has('Space') || !!this.touchJump || !!P?.a, down = this.keys.has('KeyX') || this.keys.has('ControlLeft') || this.keys.has('ControlRight') || !!this.touchDive || !!P?.b;
+    return { throttle: Math.max(-1, Math.min(1, f)), steer: Math.max(-1, Math.min(1, s)), brake: this.keys.has('Space') || !!this.touchDive || !!P?.b, boost, up, down };
   }
   consume() {
+    this.pollPad();
     const j = this.enabled && this.jumpPressed, d = this.enabled && this.divePressed, pw = this.enabled && this.powerPressed;
     const em = this.emotePressed ?? null;
     this.jumpPressed = false; this.divePressed = false; this.powerPressed = false; this.emotePressed = null;
-    return { jump: j, dive: d, power: pw, emote: em, jumpHeld: this.enabled && (this.keys.has('Space') || this.touchJump) };
+    return { jump: j, dive: d, power: pw, emote: em, jumpHeld: this.enabled && (this.keys.has('Space') || this.touchJump || !!this.pad?.a) };
   }
 }

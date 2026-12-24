@@ -27,6 +27,19 @@ Free roam for up to an hour (`citydrive`, its own mode). Players can join a runn
 - **Server** (`server/server.js`): coins and sky rings spawn near players and move when everyone leaves them behind. Jobs (`job`
   message): delivery driver, taxi driver, postal worker. The server picks the stops, checks you reached each one (and weren't faster
   than any car could be), and pays coins. Shop prices (`SHOP_ITEMS`) are checked on the server too (`spend` message).
+- **London**: 18 real landmarks (Big Ben, the London Eye, the Shard, Tower Bridge, St Paul's, Buckingham Palace, Trafalgar Square,
+  Piccadilly Circus and more) and the River Thames. **The Underground** (`TUBE`, `TUBE_SEQ`, `tubeTrip` in citylayout.js): 36
+  stations on 8 colour-coded lines; the planner prefers fewer changes. Walk to a roundel and take the Tube; your car stays put
+  (🚚 Bring my car costs 5 coins). The tow truck (5 coins) rescues you when the battery is flat.
+- **Jobs**: delivery driver, taxi driver, postal worker, bus driver, pizza delivery, barista, tour guide, Supercharger engineer and
+  dog walker. On-foot jobs (`foot: true`) are checked on the server.
+- **Tutorial**: the first time you play, a coach card walks you through driving, battery, the phone, directions, getting out and
+  jobs. Each step waits for you to do it. Replay it from 📱 Home.
+- **Controllers** (`pollPad` in `public/js/input.js`, standard mapping): left stick move or steer, right stick look, RT/LT
+  accelerate and brake, A jump or boost, B dive or drift, X power or horn, Y get in or out, LB switch car, RB fly, Start phone,
+  d-pad emotes. A on the home screen starts a game.
+- **City Drive website** (`citydrive/`, its own Render static site): street-sign logo, and a play page that runs the game inside
+  the site after you choose to sign in with PARTYVERSE, create an account or play as a guest (`?go=1&auth=signin|signup`).
 - Cars (`public/js/vehicle.js`): Roadster (flies), Sedan, Crossover, Cyber Pickup. EV-inspired shapes, generic names, no logos.
 - Controls: W/S drive, A/D steer, Space drift, Shift boost, Q horn, C switch car, F fly, E get in or out, M phone. On foot:
   WASD walk, Shift run, Space jump.

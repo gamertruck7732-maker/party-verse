@@ -270,8 +270,24 @@ function buildChunk(ci, cj, home) {
     else if (rc > 0.9 && !park) { B.box('red', x1 - 1.6, SLAB, z1 - 1.6, 1, 2.5, 1); B.box('carGlass', x1 - 1.6, SLAB + 0.9, z1 - 1.6, 1.02, 1.3, 0.8); B.box('carGlass', x1 - 1.6, SLAB + 0.9, z1 - 1.6, 0.8, 1.3, 1.02); B.box('red', x1 - 1.6, SLAB + 2.5, z1 - 1.6, 1.08, 0.25, 1.08); boxes.push({ x: x1 - 1.6, z: z1 - 1.6, hx: 0.55, hz: 0.55, top: 2.8 }); }
   }
   if (wet) B.top('water', X0, Z0, X1, Z1, -1.1, 30);
-  // turn buckets into meshes
+  // Underground entrances: steps going down, railings and the roundel
   const group = new THREE.Group(), M = materials();
+  for (const s of C.TUBE) {
+    if (s.i < i0 || s.i >= i1 || s.j < j0 || s.j >= j1) continue;
+    const x0 = C.blockLo(s.i) + 0.6, z0 = C.blockLo(s.j) + 0.6, x1 = x0 + 2.6, z1 = z0 + 4;
+    B.top('carGlass', x0 + 0.2, z0 + 0.2, x1 - 0.2, z1, SLAB + 0.01, 1);
+    for (let k = 0; k < 6; k++) B.top('kerb', x0 + 0.2, z1 - (k + 1) * 0.6, x1 - 0.2, z1 - k * 0.6 - 0.05, SLAB + 0.02 - k * 0.0, 1, col('#cfcac0', 1 - k * 0.12));
+    for (const [a, b, c, d] of [[x0, z0, x0 + 0.25, z1], [x1 - 0.25, z0, x1, z1], [x0, z0, x1, z0 + 0.25]]) { B.box('stone', (a + c) / 2, SLAB, (b + d) / 2, c - a, 1.05, d - b, WHITE, 1); boxes.push({ x: (a + c) / 2, z: (b + d) / 2, hx: (c - a) / 2, hz: (d - b) / 2, top: 1.2 }); }
+    for (let z = z0; z <= z1; z += 0.5) { B.box('metal', x0 + 0.12, SLAB + 1.05, z, 0.05, 0.5, 0.05); B.box('metal', x1 - 0.12, SLAB + 1.05, z, 0.05, 0.5, 0.05); }
+    const rx = x1 + 0.6, rz = z1 + 0.3;
+    B.get('metal').geo(CYL6, mat(rx, SLAB + 1.7, rz, 0.07, 3.4, 0.07));
+    const rg = new THREE.Group(); rg.position.set(rx, SLAB + 3.55, rz);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.17, 10, 40), new THREE.MeshStandardMaterial({ color: '#dc241f', roughness: 0.35, emissive: '#dc241f', emissiveIntensity: 0.25 }));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.46, 32), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, side: THREE.DoubleSide }));
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.36, 0.06), new THREE.MeshStandardMaterial({ map: roundelTex(s.name), roughness: 0.4, emissive: '#ffffff', emissiveMap: roundelTex(s.name), emissiveIntensity: 0.2 }));
+    rg.add(ring, disc, bar); rg.rotation.y = Math.PI / 4; group.add(rg);
+  }
+  // turn buckets into meshes
   for (const [name, bk] of B.b) {
     if (bk.empty || !M[name]) continue;
     const mesh = new THREE.Mesh(bk.build(), M[name]);
@@ -551,7 +567,7 @@ function buildLandmarks(level) {
       case 'museum': {
         bx(ix0, iz0, ix1, iz1 - 8, SLAB + 20, 'brickRed');
         for (const s of [-1, 1]) { bx(cx + s * 12 - 4, iz1 - 14, cx + s * 12 + 4, iz1 - 6, SLAB + 38, 'brickRed'); const cap = new THREE.Mesh(new THREE.ConeGeometry(5.6, 10, 4), lmat.slate); cap.rotation.y = Math.PI / 4; cap.position.set(cx + s * 12, SLAB + 43, iz1 - 10); extra.add(cap); }
-        sign('CITY MUSEUM', cx, SLAB + 13, iz1 - 7.9, 14, '#2a2218', '#e8dcc2');
+        sign('NATURAL HISTORY MUSEUM', cx, SLAB + 13, iz1 - 7.9, 16, '#2a2218', '#e8dcc2');
         break;
       }
       case 'station': {
@@ -561,7 +577,7 @@ function buildLandmarks(level) {
         const shed = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 30, 24, 1, true, -Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color: '#a9bccb', roughness: 0.1, metalness: 0.6, side: THREE.DoubleSide, envMapIntensity: 1.4 }));
         shed.rotation.x = Math.PI / 2; shed.rotation.z = Math.PI / 2; shed.position.set(cx, SLAB + 2, iz0 + 15); shed.scale.set(1, 1, 0.9); extra.add(shed);
         boxes.push({ x: cx, z: iz0 + 15, hx: 20, hz: 15, top: 20 });
-        sign('CENTRAL STATION', cx, SLAB + 6, iz1 + 0.05, 16);
+        sign('ST PANCRAS', cx, SLAB + 6, iz1 + 0.05, 14);
         break;
       }
       case 'stadium': {
@@ -588,8 +604,88 @@ function buildLandmarks(level) {
           for (const s of [-1, 1]) { B.block('stone', 'lead', rx + s * (w + 0.2) - (s > 0 ? 0 : 6), tz - 4, rx + s * (w + 0.2) + (s > 0 ? 6 : 0), tz + 4, -1.6, 34, tx.stone); boxes.push({ x: rx + s * (w + 3.2), z: tz, hx: 3, hz: 4, top: 34 }); const sp = new THREE.Mesh(new THREE.ConeGeometry(3.4, 9, 4), lmat.slate); sp.rotation.y = Math.PI / 4; sp.position.set(rx + s * (w + 3.2), 38.5, tz); extra.add(sp); }
           B.block('stone', 'lead', rx - w - 0.2, tz - 2.5, rx + w + 0.2, tz + 2.5, 22, 25, tx.stone);
         }
+        // the White Tower, inside its curtain walls
+        bx(cx - 10, cz - 9, cx + 10, cz + 9, SLAB + 24);
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 30, 12), lmat.stone); t.position.set(cx + a * 10, SLAB + 15, cz + b * 9); extra.add(t); const cap = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), lmat.lead); cap.position.set(cx + a * 10, SLAB + 30, cz + b * 9); extra.add(cap); }
+        for (const [x0, z0, x1, z1] of [[ix0, iz0, ix1, iz0 + 1.5], [ix0, iz1 - 1.5, ix1, iz1], [ix0, iz0, ix0 + 1.5, iz1], [ix1 - 1.5, iz0, ix1, iz1]]) bx(x0, z0, x1, z1, SLAB + 7);
         const walk = new THREE.Mesh(new THREE.BoxGeometry(5, 3, C.blockAt(r0 + 1) - C.blockAt(r0)), new THREE.MeshStandardMaterial({ color: '#5c8fc4', roughness: 0.5, metalness: 0.4 }));
         walk.position.set(rx, 30, (C.blockAt(r0) + C.blockAt(r0 + 1)) / 2); extra.add(walk);
+        break;
+      }
+      case 'abbey': {
+        bx(ix0 + 6, iz0 + 10, ix1 - 4, iz1 - 10, SLAB + 30);                         // nave
+        for (const s of [-1, 1]) { bx(ix0, cz + s * 6 - 4, ix0 + 8, cz + s * 6 + 4, SLAB + 64); for (const d of [-1, 1]) { const p = new THREE.Mesh(new THREE.ConeGeometry(0.9, 6, 4), lmat.stone); p.position.set(ix0 + 4 + d * 3.4, SLAB + 67, cz + s * 6 + d * 3.4); extra.add(p); } }
+        for (let x = ix0 + 10; x < ix1 - 4; x += 4) for (const s of [-1, 1]) B.box('stone', x, SLAB + 28, cz + s * ((iz1 - iz0) / 2 - 10), 0.8, 6, 0.8, WHITE, 1);   // flying buttress pinnacles
+        const rose = new THREE.Mesh(new THREE.CircleGeometry(3.2, 24), new THREE.MeshStandardMaterial({ color: '#3a4d7a', roughness: 0.1, metalness: 0.5, emissive: '#2a3b6a', emissiveIntensity: 0.4 })); rose.position.set(ix1 - 3.95, SLAB + 20, cz); rose.rotation.y = Math.PI / 2; extra.add(rose);
+        break;
+      }
+      case 'gherkin': {
+        const pts = []; for (let k = 0; k <= 24; k++) { const t = k / 24, h = t * 165; const r = 14 * Math.sin(Math.PI * (0.18 + t * 0.82)) * (1 - t * 0.15) + 0.5; pts.push(new THREE.Vector2(Math.max(0.4, r), h)); }
+        const g = new THREE.LatheGeometry(pts, 40);
+        const glass = new THREE.MeshStandardMaterial({ color: '#4f6f78', roughness: 0.08, metalness: 0.75, envMapIntensity: 1.6 });
+        const m = new THREE.Mesh(g, glass); m.position.set(cx, SLAB, cz); m.castShadow = true; extra.add(m);
+        const lat = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#d8dde0', wireframe: true })); lat.position.copy(m.position); lat.scale.setScalar(1.005); extra.add(lat);
+        boxes.push({ x: cx, z: cz, hx: 12, hz: 12, top: 110 }, { x: cx, z: cz, hx: 7, hz: 7, top: 160 });
+        break;
+      }
+      case 'trafalgar': {
+        // Nelson's Column, four lions, two fountains and the National Gallery
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.7, 46, 16), lmat.stone); col.position.set(cx, SLAB + 30, cz); extra.add(col);
+        B.box('stone', cx, SLAB, cz, 8, 7, 8, WHITE, 1); B.box('bronze', cx, SLAB + 53, cz, 1.4, 4, 1.4);
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { B.box('stone', cx + a * 6.5, SLAB, cz + b * 6.5, 4, 1.8, 2.2); B.box('bronze', cx + a * 6.5, SLAB + 1.8, cz + b * 6.5, 1.4, 1.5, 3.2); }
+        boxes.push({ x: cx, z: cz, hx: 8.5, hz: 8.5, top: 7 });
+        for (const s of [-1, 1]) { const P = B.get('pond'), fx = cx + s * 14, fz = cz + 6; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, b2 = (k + 1) / 16 * Math.PI * 2; P.tri([fx, SLAB + 0.5, fz], [fx + Math.cos(b2) * 5, SLAB + 0.5, fz + Math.sin(b2) * 5], [fx + Math.cos(a) * 5, SLAB + 0.5, fz + Math.sin(a) * 5], [0, 0, 1, 0, 0, 1]); } for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; B.box('stone', fx + Math.cos(a) * 5.2, SLAB, fz + Math.sin(a) * 5.2, 3.4, 0.7, 0.6, WHITE, 1); } B.box('stone', fx, SLAB, fz, 1.2, 3, 1.2); boxes.push({ x: fx, z: fz, hx: 5.4, hz: 5.4, top: 0.8 }); }
+        bx(ix0, iz0, ix1, iz0 + 10, SLAB + 16);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(4.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), lmat.lead); dome.position.set(cx, SLAB + 16, iz0 + 5); extra.add(dome);
+        for (let x = cx - 9; x <= cx + 9; x += 3) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 11, 10), lmat.white); c.position.set(x, SLAB + 5.5, iz0 + 11.2); extra.add(c); }
+        sign('NATIONAL GALLERY', cx, SLAB + 12.5, iz0 + 10.05, 12, '#2a2218', '#e8dcc2');
+        break;
+      }
+      case 'piccadilly': {
+        // the big screens on the corner and Eros on his fountain
+        bx(ix0, iz0, ix1, iz0 + 16, SLAB + 22, 'stone');
+        const scr = document.createElement('canvas'); scr.width = 1024; scr.height = 256; const g2 = scr.getContext('2d');
+        const ads = [['#e4002b', 'PARTYVERSE'], ['#0057b8', 'CITY DRIVE'], ['#ffcd00', 'PLAY TODAY'], ['#00a650', 'ICE CREAM'], ['#6a1b9a', 'NEW FILM']];
+        ads.forEach(([c, t], k) => { g2.fillStyle = c; g2.fillRect(k * 205, 0, 203, 256); g2.fillStyle = '#fff'; g2.font = '800 42px "Chakra Petch", sans-serif'; g2.textAlign = 'center'; g2.fillText(t, k * 205 + 102, 140); });
+        const st = new THREE.CanvasTexture(scr); st.colorSpace = THREE.SRGBColorSpace;
+        const screen = new THREE.Mesh(new THREE.PlaneGeometry(40, 10), new THREE.MeshStandardMaterial({ map: st, emissive: '#ffffff', emissiveMap: st, emissiveIntensity: 1.2, roughness: 0.3 }));
+        screen.position.set(cx, SLAB + 14, iz0 + 16.05); extra.add(screen);
+        anim.push((t) => { st.offset.x = Math.floor(t / 3) * 0.2; st.wrapS = THREE.RepeatWrapping; });
+        B.box('stone', cx, SLAB, cz + 8, 6, 2.4, 6); const eros = new THREE.Mesh(new THREE.ConeGeometry(0.6, 3, 8), lmat.bronze); eros.position.set(cx, SLAB + 4, cz + 8); extra.add(eros);
+        boxes.push({ x: cx, z: cz + 8, hx: 3, hz: 3, top: 2.6 });
+        break;
+      }
+      case 'britmus': {
+        bx(ix0, iz0, ix1, iz1 - 12, SLAB + 20);
+        for (let x = ix0 + 4; x <= ix1 - 4; x += 2.8) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 15, 12), lmat.white); c.position.set(x, SLAB + 7.5, iz1 - 11); extra.add(c); }
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 25, 5, 3, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), lmat.stone); ped.position.set(cx, SLAB + 17.5, iz1 - 11); ped.scale.set(1, 1, 0.12); extra.add(ped);
+        const roof = new THREE.Mesh(new THREE.SphereGeometry(16, 24, 8, 0, Math.PI * 2, 0, 0.6), new THREE.MeshStandardMaterial({ color: '#cfe0ec', roughness: 0.05, metalness: 0.5, transparent: true, opacity: 0.8 })); roof.position.set(cx, SLAB + 8, cz - 4); extra.add(roof);
+        break;
+      }
+      case 'camden': {
+        const COLS = ['#e94f8a', '#ffb020', '#36b37e', '#2f6fd8', '#8f45c7', '#e8432e'];
+        for (let r = 0; r < 4; r++) for (let n = 0; n < 6; n++) { const x = ix0 + 4 + n * 7, z = iz0 + 6 + r * 10; B.box('wood', x, SLAB, z, 0.15, 2.4, 0.15); B.box('wood', x + 4.5, SLAB, z, 0.15, 2.4, 0.15); B.box('carBody', x + 2.25, SLAB + 2.4, z, 5.2, 0.12, 3.4, col(COLS[(r + n) % COLS.length])); B.box('wood', x + 2.25, SLAB, z + 1, 4.6, 0.9, 0.8); boxes.push({ x: x + 2.25, z: z + 1, hx: 2.4, hz: 0.5, top: 1 }); }
+        sign('CAMDEN MARKET', cx, SLAB + 6, iz1 - 0.5, 14, '#111111', '#ffcc00');
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 6, 0.3), lmat.metal); post.position.set(cx - 6, SLAB + 3, iz1 - 0.6); extra.add(post); const post2 = post.clone(); post2.position.x = cx + 6; extra.add(post2);
+        break;
+      }
+      case 'canary': {
+        // One Canada Square with its pyramid top, and two neighbours
+        const T0 = SLAB + 210;
+        B.block('modern', 'gravel', cx - 13, cz - 13, cx + 13, cz + 13, SLAB, T0, tx.modern, [0.95, 0.97, 1]);
+        const pyr = new THREE.Mesh(new THREE.ConeGeometry(18.4, 20, 4), lmat.steel); pyr.rotation.y = Math.PI / 4; pyr.position.set(cx, T0 + 10, cz); extra.add(pyr);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 8), lmat.redGlow); beacon.position.set(cx, T0 + 20.5, cz); extra.add(beacon);
+        anim.push((t) => { beacon.visible = Math.floor(t * 1.2) % 2 === 0; });
+        boxes.push({ x: cx, z: cz, hx: 13, hz: 13, top: T0 });
+        break;
+      }
+      case 'observatory': {
+        bx(cx - 10, cz - 6, cx + 10, cz + 6, SLAB + 9, 'brickRed', SLAB, 'lead');
+        for (const s of [-1, 1]) { const d = new THREE.Mesh(new THREE.SphereGeometry(3.4, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), lmat.lead); d.position.set(cx + s * 6, SLAB + 9, cz); extra.add(d); }
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 10), new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.4 })); ball.position.set(cx, SLAB + 13, cz); extra.add(ball);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5, 6), lmat.metal); mast.position.set(cx, SLAB + 11.5, cz); extra.add(mast);
+        B.top('grass', ix0, iz0, ix1, iz1, SLAB + 0.01, 8);
+        B.top('paint', -0.05 + cx, iz0, 0.05 + cx, iz1, SLAB + 0.02, 1, col('#c8a14a'));   // the Prime Meridian, sort of
         break;
       }
       case 'jobs': { bx(ix0, iz0, ix1, iz1 - 6, SLAB + 16, 'modern', SLAB, 'gravel'); sign('JOB CENTRE', cx, SLAB + 12, iz1 - 5.95, 14, '#ffffff', '#1b5fae'); break; }
@@ -857,6 +953,17 @@ export class CityDrive extends Level {
   }
 }
 
+// the blue bar across a roundel, with the station's name
+const ROUNDELS = new Map();
+function roundelTex(name) {
+  if (ROUNDELS.has(name)) return ROUNDELS.get(name);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d');
+  x.fillStyle = '#0019a8'; x.fillRect(0, 0, 512, 96); x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let size = 54; x.font = `600 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+  const t = name.toUpperCase(); while (x.measureText(t).width > 480 && size > 18) { size -= 2; x.font = `600 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`; }
+  x.fillText(t, 256, 50);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; ROUNDELS.set(name, tex); return tex;
+}
 // a red London double-decker bus
 function busMesh() {
   const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.35, metalness: 0.2 }), glass = new THREE.MeshStandardMaterial({ color: '#1a2230', roughness: 0.05, metalness: 0.5 });

@@ -35,19 +35,26 @@ const UI = `
   <section data-pane="jobs" class="hidden"><div id="jobPane"></div></section>
   <section data-pane="home" class="hidden"><div id="homePane"></div></section>
 </div></div>
+<div id="lfCoach" class="lf-coach hidden" role="status"><small id="lcStep"></small><b id="lcTitle"></b><p id="lcText"></p><div class="lc-acts"><button id="lcSkip" class="btn small">Skip tutorial</button><button id="lcNext" class="btn small primary">Next</button></div></div>
+<div id="tubeRide" class="tube-ride hidden"><div class="tr-roundel"><i></i><b id="trName"></b></div><p id="trLine"></p><small>Please mind the gap between the train and the platform.</small></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
   <button class="close" data-close="placeModal" aria-label="Close">✕</button>
   <div id="placeBody"></div>
 </div></div>`;
 
-const CHIPS = [['home', '🏠 Home'], ['work', '💼 Work'], ['supercharger', '⚡ Supercharger'], ['cafe', '☕ Café'], ['supermarket', '🛒 Supermarket'], ['food', '🍕 Food'], ['clothes', '👕 Clothes'], ['landmark', '🏛️ Sights'], ['park', '🌳 Parks'], ['fun', '🎬 Fun']];
+const CHIPS = [['home', '🏠 Home'], ['work', '💼 Work'], ['supercharger', '⚡ Supercharger'], ['tube', '🚇 Tube'], ['cafe', '☕ Café'], ['supermarket', '🛒 Supermarket'], ['food', '🍕 Food'], ['clothes', '👕 Clothes'], ['landmark', '🏛️ Sights'], ['park', '🌳 Parks'], ['fun', '🎬 Fun']];
 const LANDMARK_INFO = {
-  clock: 'The great clock tower beside the river. Its four faces show the real time.', wheel: 'A giant observation wheel on the south bank. It turns slowly all day.',
-  spire: 'The tallest building in the city: a glass spire 230 metres high. The Roadster can circle the top.', cathedral: 'A grand domed cathedral at the heart of the City.',
-  palace: 'The Palace, with its golden memorial in the forecourt and the flag flying above.', museum: 'The City Museum: dinosaurs, gems and a very long queue.',
-  station: 'Central Station, with its glass train shed and red-brick clock tower.', stadium: 'Stratford Stadium, home of big matches under the white arch.',
-  power: 'The Old Power Station and its four white chimneys.', bridgeT: 'The best view of the twin-towered bridge across the river.',
+  clock: 'Big Ben rings out over the Houses of Parliament beside the Thames. Its four clock faces show the real time.', abbey: 'Westminster Abbey, where kings and queens have been crowned for nearly a thousand years.',
+  wheel: 'The London Eye turns slowly on the South Bank all day long.', spire: 'The Shard: a glass spire 230 metres high. The Roadster can fly round the top.',
+  cathedral: 'St Paul\u2019s Cathedral and its great dome, at the top of Ludgate Hill.', gherkin: 'The Gherkin, the curvy glass tower in the City of London.',
+  palace: 'Buckingham Palace, with the Victoria Memorial out front and the flag flying above.', trafalgar: 'Trafalgar Square: Nelson\u2019s Column, four bronze lions, fountains and the National Gallery.',
+  piccadilly: 'Piccadilly Circus and its giant glowing screens, with Eros on his fountain.', britmus: 'The British Museum, with its columns and the glass roof over the Great Court.',
+  museum: 'The Natural History Museum: dinosaurs, gems and a very long queue.', station: 'King\u2019s Cross St Pancras, with its glass train shed and red-brick clock tower.',
+  camden: 'Camden Market: stalls, street food and everything you never knew you needed.', stadium: 'The London Stadium in the Olympic Park at Stratford.',
+  power: 'Battersea Power Station and its four white chimneys.', bridgeT: 'The Tower of London, and Tower Bridge across the Thames.',
+  canary: 'Canary Wharf, with the pyramid-topped tower whose light blinks over Docklands.', observatory: 'The Royal Observatory in Greenwich Park, home of the Prime Meridian.',
 };
+const SIGHTS = C.LANDMARK_PLACES.filter(p => p.cat === 'landmark').length;
 const PASSENGERS = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Tom', 'Zara', 'Jack', 'Leila', 'Sam'];
 
 export class Life {
@@ -79,6 +86,8 @@ export class Life {
     $('mapIn').onclick = () => { this.mapZoom = Math.min(16, this.mapZoom * 2); this.drawMap(); };
     $('mapOut').onclick = () => { this.mapZoom = Math.max(1, this.mapZoom / 2); this.drawMap(); };
     $('cityMap').addEventListener('click', (e) => this.mapTap(e));
+    $('lcNext').onclick = () => this.coachNext(true);
+    $('lcSkip').onclick = () => this.coachEnd(true);
     this.net.on('jobState', (m) => this.onJob(m));
     this.net.on('spent', (m) => this.onSpent(m));
   }
@@ -96,6 +105,7 @@ export class Life {
     this.toast(`🏠 You live at ${h.address}, ${h.district}. Press M for maps and jobs, E to get out.`, 5200);
     this.paintDoor();
     this.drawMapBase = null;
+    if (!LS.get('pv-tut-done', false)) setTimeout(() => this.coachStart(), 1500);
   }
   // how far the city streams in, and how busy the streets are, follow the graphics setting
   applyQuality() {
@@ -106,7 +116,7 @@ export class Life {
   }
   stop() {
     if (!this.on) return;
-    this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true);
+    this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
     document.body.classList.remove('life', 'on-foot');
     this.show('phone', false); this.show('placeModal', false);
     this.me.char.root.scale.setScalar(1);
@@ -142,7 +152,7 @@ export class Life {
   // walking: move the avatar, collide with buildings, cars and the river
   walkStep(h, act) {
     const w = this.walker, inp = this.input, mv = inp.move();
-    const run = (inp.keys?.has('ShiftLeft') || inp.keys?.has('ShiftRight') || Math.hypot(mv.x, mv.z) > 0.92 && inp.touch?.active) ? 1 : 0;
+    const run = (inp.keys?.has('ShiftLeft') || inp.keys?.has('ShiftRight') || Math.hypot(mv.x, mv.z) > 0.92 && (inp.touch?.active || inp.pad) || inp.pad?.rt > 0.5) ? 1 : 0;
     const buff = (this.buffs.run > Date.now() ? 1.25 : 1) * (this.buffs.fit > Date.now() ? 1.15 : 1);
     const sp = (run ? RUN : WALK) * buff;
     const k = Math.min(1, h * 10);
@@ -223,6 +233,7 @@ export class Life {
     if (this.t > 0.25) { this.t = 0; this.slow(P); }
     this.guide(P);
     this.stepDog(dt);
+    this.coachTick();
     // HUD
     const pct = Math.round(this.battery * 100);
     this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
@@ -254,12 +265,13 @@ export class Life {
     if (this.onFoot || c.speed < 2.5) {
       const cands = C.placesNear(P.x, P.z, null, 6, 1);
       const h = this.home; cands.push({ ...h, kind: 'home', icon: '🏠', name: 'Your home', label: h.address, dist: Math.hypot(h.x - P.x, h.z - P.z) });
+      for (const t of C.TUBE_PLACES) if (Math.abs(t.x - P.x) < 12 && Math.abs(t.z - P.z) < 12) cands.push(t);
       for (const p of cands) { const d = Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.side != null ? Math.hypot(C.kerbOf(p).x - P.x, C.kerbOf(p).z - P.z) : 1e9); if (d < R && (!near || d < near.d)) near = { ...p, d }; }
       if (near?.kind === 'charger') near = null;     // you charge by parking, not by going in
     }
     this.near = near;
     this.show('lfPrompt', !!near);
-    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : 'Go in'; }
+    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : 'Go in'; }
     // job progress
     const s = this.shift;
     if (s && s.stops[s.i]) {
@@ -270,11 +282,12 @@ export class Life {
     }
     this.paintJob(P);
     // first visit to a sight
-    for (const L2 of C.LANDMARK_PLACES) if (L2.cat === 'landmark' && !this.visited.has(L2.lm) && Math.hypot(L2.x - P.x, L2.z - P.z) < 40) { this.visited.add(L2.lm); LS.set('pv-visited', [...this.visited]); this.toast(`📸 You visited ${L2.name} (${this.visited.size} of 10 sights)`, 3200); }
+    for (const L2 of C.LANDMARK_PLACES) if (L2.cat === 'landmark' && !this.visited.has(L2.lm) && Math.hypot(L2.x - P.x, L2.z - P.z) < 40) { this.visited.add(L2.lm); LS.set('pv-visited', [...this.visited]); this.toast(`📸 You visited ${L2.name} (${this.visited.size} of ${SIGHTS} sights)`, 3200); }
   }
 
   // ---------- places ----------
   enter(p) {
+    if (p.kind === 'tube') return this.station(p);
     const $ = this.$, body = $('placeBody');
     let html = `<div class="pl-head"><span class="pl-ico">${p.icon}</span><div><h2>${esc(p.name)}</h2><p>${esc(p.kind === 'home' ? `${p.address}, ${p.district}` : `${p.label || ''}${p.address ? ' · ' + p.address : ''}${p.district ? ', ' + p.district : ''}`)}</p></div></div>`;
     const items = C.SHOP_ITEMS[p.cat];
@@ -296,6 +309,46 @@ export class Life {
     body.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => { this.apply(b.dataset.apply); this.enter(p); });
     body.querySelectorAll('[data-a]').forEach(b => b.onclick = () => this.placeAction(b.dataset.a, p));
     this.show('placeModal', true); this.sfx.click?.();
+  }
+  // ---------- the Underground ----------
+  station(p) {
+    if (!this.onFoot) this.action(true);
+    const here = C.TUBE_BY_ID[p.tube], chip = (l) => `<i class="tl" style="--c:${C.TUBE_LINES[l].color}">${C.TUBE_LINES[l].name}</i>`;
+    const trips = C.TUBE.filter(s => s.id !== here.id).map(s => ({ s, t: C.tubeTrip(here.id, s.id) })).filter(x => x.t).sort((a, b) => a.s.name.localeCompare(b.s.name));
+    this.$('placeBody').innerHTML = `<div class="pl-head"><span class="pl-ico tube-ico"><i></i></span><div><h2>${esc(here.name)}</h2><p>${here.lines.map(chip).join(' ')}</p></div></div>
+      <input class="ph-q" id="tubeQ" placeholder="Where to?" autocomplete="off">
+      <ol class="tube-list" id="tubeList">${trips.map(({ s, t }) => `<li><button data-to="${s.id}"><b>${esc(s.name)}</b><span>${t.lines.map(chip).join(' ')}</span><em>${t.stops} stop${t.stops === 1 ? '' : 's'}${t.lines.length > 1 ? ` · ${t.lines.length - 1} change${t.lines.length > 2 ? 's' : ''}` : ''}</em></button></li>`).join('')}</ol>
+      <p class="hint">Your car stays parked here. Ride back, or use 🚚 Bring my car in 📱 Home.</p>`;
+    const q = this.$('tubeQ'); q.addEventListener('keydown', (e) => e.stopPropagation());
+    q.addEventListener('input', () => { const v = q.value.toLowerCase(); this.$('tubeList').querySelectorAll('li').forEach(li => { li.style.display = li.textContent.toLowerCase().includes(v) ? '' : 'none'; }); });
+    this.$('placeBody').querySelectorAll('[data-to]').forEach(b => b.onclick = () => this.ride(here, C.TUBE_BY_ID[b.dataset.to]));
+    this.place = p; this.show('placeModal', true); this.sfx.click?.();
+  }
+  ride(from, to) {
+    const t = C.tubeTrip(from.id, to.id); if (!t) return;
+    this.show('placeModal', false);
+    const el = this.$('tubeRide'), line = C.TUBE_LINES[t.lines[0]];
+    el.style.setProperty('--c', line.color); this.$('trName').textContent = to.name;
+    this.$('trLine').textContent = t.lines.length > 1 ? `${line.name} line, then ${t.lines.slice(1).map(l => C.TUBE_LINES[l].name).join(' and ')} · ${t.stops} stops` : `${line.name} line · ${t.stops} stop${t.stops === 1 ? '' : 's'}`;
+    this.show('tubeRide', true); this.riding = true;
+    this.say(`This is a ${line.name} line train to ${to.name}. Mind the gap.`);
+    const ms = Math.min(6500, 1600 + t.stops * 650);
+    setTimeout(() => {
+      const w = this.walker; w.x = to.x + 1.3; w.z = to.z + 5.2; w.y = 0.15; w.vx = w.vz = w.vy = 0; w.ry = 0;
+      this.level.boxesAt = null; this.level.stream(w.x, w.z, 9);
+      this.input.yaw = Math.PI;
+      setTimeout(() => { this.show('tubeRide', false); this.riding = false; this.say(`${to.name}. Please take all your belongings with you.`); this.toast(`🚇 ${to.name}`, 2200); if (this.dest) this.reroute(); }, 500);
+    }, ms);
+  }
+  // the car is far away (you took the Tube): pay 5 coins to have it brought to the nearest road
+  fetchCar() { this.net.send({ t: 'spend', cat: 'service', item: 'fetch' }); }
+  fetched() {
+    const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
+    const a = { x: C.roadAt(ri) + C.LANE, z: w.z, ry: 0 }, b = { x: w.x, z: C.roadAt(rj) - C.LANE, ry: Math.PI / 2 };
+    const p = [a, b].filter(q => !C.overWater(q.x, q.z)).sort((m, n) => Math.hypot(m.x - w.x, m.z - w.z) - Math.hypot(n.x - w.x, n.z - w.z))[0] || a;
+    const c = this.drive.car; c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
+    this.parked = { x: p.x, z: p.z, ry: p.ry, type: c.type }; this.level.extra = [{ x: p.x, z: p.z, hx: 1, hz: 2.4, ry: p.ry, top: 1.7 }]; this.level.boxesAt = null;
+    this.toast('🚗 Your car is waiting on the street next to you', 3000);
   }
   placeAction(a, p) {
     if (a === 'avatar') { this.show('placeModal', false); this.openAvatar(); }
@@ -347,6 +400,7 @@ export class Life {
   onSpent(m) {
     if (m.err) { this.towing = false; return this.toast(m.err, 3000); }
     if (m.fx === 'tow') { this.onAccount?.(m); this.sfx.coin?.(); return this.towed(); }
+    if (m.fx === 'fetch') { this.onAccount?.(m); this.sfx.coin?.(); return this.fetched(); }
     this.onAccount?.(m);
     const now = Date.now();
     if (m.fx === 'run') { this.buffs.run = now + 3 * 60e3; this.toast(`😋 ${m.name}. You feel full of energy: run faster for 3 minutes`, 3000); }
@@ -440,14 +494,57 @@ export class Life {
     g.legs.forEach((l, i) => { l.rotation.x = Math.sin(t + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * 0.6 * mv; });
     g.tail.rotation.y = Math.sin(t * 1.6) * 0.6;
   }
+  // ---------- the tutorial: one step at a time, each waits for you to try it ----------
+  coachSteps() {
+    const touch = document.body.classList.contains('touch'), h = this.home;
+    return [
+      { t: 'Welcome to London!', x: `This is your car, parked outside your house at ${h.address}, ${h.district}. Let's learn the basics.`, btn: 'Let\u2019s go' },
+      { t: 'Drive', x: touch ? 'Drag the stick on the left to drive and steer. Hold Boost to go faster.' : 'Hold W to drive, S to brake or reverse, A and D to steer. Shift boosts.', done: () => Math.hypot(this.drive.car.x - this.cs.x, this.drive.car.z - this.cs.z) > 25 },
+      { t: 'Your battery', x: 'This shows how much charge your car has and how far it will go. Charge at a ⚡ Supercharger, or park outside your house.', hl: 'lfBatt', btn: 'Got it' },
+      { t: 'Open your phone', x: touch ? 'Tap 📱 to open your phone: maps, jobs and your home.' : 'Press M (or click 📱) to open your phone: maps, jobs and your home.', hl: 'lfPhone', done: () => !this.$('phone').classList.contains('hidden') },
+      { t: 'Find a Supercharger', x: 'Tap ⚡ Supercharger, then pick one from the list to get directions. You can search any address too.', done: () => !!this.dest },
+      { t: 'Follow the directions', x: 'Close the phone and follow the blue line. The card at the top tells you where to turn.', hl: 'lfNav', btn: 'Got it' },
+      { t: 'Get out and walk', x: touch ? 'Stop the car, then tap 🚪 to get out.' : 'Stop the car, then press E (or click 🚪) to get out.', hl: 'lfDoor', done: () => this.onFoot },
+      { t: 'Walk about', x: touch ? 'Use the stick to walk. Shops, cafés and 🚇 Tube stations show a Go in button when you\u2019re close.' : 'WASD to walk, Shift to run, Space to jump. Shops, cafés and 🚇 Tube stations show a Go in button when you\u2019re close.', done: () => Math.hypot(this.walker.x - this.cs.x, this.walker.z - this.cs.z) > 10 },
+      { t: 'Earn coins', x: 'Open 📱 Jobs and pick a job, like bus driver or dog walker. Every shift pays coins you can spend in the shops.', btn: 'Got it' },
+      { t: 'You\u2019re all set!', x: touch ? 'Tap 🚗 next to your car to get back in. Have fun exploring London!' : 'Press E next to your car to get back in. Have fun exploring London!', btn: 'Finish' },
+    ];
+  }
+  coachStart() { if (!this.on) return; this.coach = { i: -1, steps: this.coachSteps() }; this.coachNext(); }
+  coachNext(clicked) {
+    const c = this.coach; if (!c) return;
+    const cur = c.steps[c.i];
+    if (clicked && cur && cur.done && !cur.done()) return;
+    if (cur?.hl) this.$(cur.hl)?.classList.remove('coach-hl');
+    c.i++;
+    if (c.i >= c.steps.length) return this.coachEnd(false);
+    const s = c.steps[c.i], P = this.pos();
+    this.cs = { x: P.x, z: P.z };
+    if (this.onFoot) this.cs = { x: this.walker.x, z: this.walker.z };
+    this.$('lcStep').textContent = `Tutorial · ${c.i + 1} of ${c.steps.length}`; this.$('lcTitle').textContent = s.t; this.$('lcText').textContent = s.x;
+    this.$('lcNext').textContent = s.btn || 'Waiting for you…'; this.$('lcNext').disabled = !s.btn;
+    if (s.hl) this.$(s.hl)?.classList.add('coach-hl');
+    this.show('lfCoach', true); this.sfx.click?.();
+  }
+  coachTick() {
+    const c = this.coach; if (!c) return;
+    const s = c.steps[c.i];
+    if (s?.done && s.done()) { this.sfx.coin?.(); this.coachNext(); }
+  }
+  coachEnd(skipped) {
+    const c = this.coach; if (c) { const s = c.steps[c.i]; if (s?.hl) this.$(s.hl)?.classList.remove('coach-hl'); }
+    this.coach = null; this.show('lfCoach', false); LS.set('pv-tut-done', true);
+    if (!skipped) this.toast('🎓 Tutorial complete. Replay it any time from 📱 Home', 3000);
+  }
   // ---------- home ----------
   paintHomePane() {
     const h = this.home, P = this.pos();
     this.$('homePane').innerHTML = `<div class="pj-mine"><span class="ji">🏠</span><div><b>${esc(h.address)}</b><p>${esc(h.district)} · ${fmtDist(Math.hypot(h.x - P.x, h.z - P.z))} away</p></div></div>
-      <div class="pl-acts"><button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
+      <div class="pl-acts">${this.onFoot && this.parked && Math.hypot(this.parked.x - P.x, this.parked.z - P.z) > 80 ? '<button class="btn primary" data-h="fetch">🚚 Bring my car here · 5 🪙</button>' : ''}<button class="btn primary" data-h="go">🧭 Take me home</button><button class="btn" data-h="share">📤 Share address</button><button class="btn" data-h="move">🚚 Move house</button></div>
       <p class="hint">Park outside your front door to charge from your home charger. Your home is picked from your friend code, so it's the same on every device and friends can visit.</p>
-      <h3 class="ph-h">Sights visited</h3><p class="hint">${this.visited.size} of 10. ${this.visited.size < 10 ? 'Tap 🏛️ Sights in Maps to find the rest.' : 'You\u2019ve seen them all!'}</p>`;
-    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'share') this.placeAction('share'); else this.moveHouse(); });
+      <div class="pl-acts"><button class="btn" data-h="tut">🎓 Replay the tutorial</button></div>
+      <h3 class="ph-h">Sights visited</h3><p class="hint">${this.visited.size} of ${SIGHTS}. ${this.visited.size < SIGHTS ? 'Tap 🏛️ Sights in Maps to find the rest.' : 'You\u2019ve seen them all!'}</p>`;
+    this.$('homePane').querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const a = b.dataset.h; if (a === 'go') { this.setDest({ ...h, icon: '🏠', name: 'Home' }); this.show('phone', false); } else if (a === 'fetch') { this.fetchCar(); this.show('phone', false); } else if (a === 'tut') { this.show('phone', false); this.coachStart(); } else if (a === 'share') this.placeAction('share'); else this.moveHouse(); });
   }
 
   // ---------- phone ----------
@@ -465,6 +562,7 @@ export class Life {
     else if (k === 'work') { if (!this.job) { this.tab('jobs'); return; } list = [C.workplaceOf(this.job, P.x, P.z)]; }
     else if (k === 'landmark') list = C.LANDMARK_PLACES.filter(p => p.cat === 'landmark');
     else if (k === 'park') list = C.PARK_PLACES;
+    else if (k === 'tube') list = C.TUBE_PLACES.slice();
     else if (k === 'food') list = ['pizza', 'chippy', 'bakery', 'icecream'].flatMap(c => C.placesNear(P.x, P.z, c, 3));
     else if (k === 'fun') list = ['cinema', 'arcade', 'toys', 'books', 'gym'].flatMap(c => C.placesNear(P.x, P.z, c, 2));
     else list = C.placesNear(P.x, P.z, k, 8, 60);
@@ -476,7 +574,7 @@ export class Life {
   search(q) {
     q = q.trim().toLowerCase(); if (!q) return this.results([]);
     const P = this.pos();
-    const pool = [...C.LANDMARK_PLACES, ...C.PARK_PLACES, ...C.placesNear(P.x, P.z, null, 120, 30)];
+    const pool = [...C.LANDMARK_PLACES, ...C.PARK_PLACES, ...C.TUBE_PLACES, ...C.placesNear(P.x, P.z, null, 120, 30)];
     for (const [name, i, j] of C.DISTRICTS) pool.push({ kind: 'district', icon: '📍', name, label: 'District', x: C.blockAt(i), z: C.roadAt(j), address: '' });
     const seen = new Set(), out = [];
     // addresses and streets: "372 Regent Walk", "Regent Walk, Hackney"
@@ -508,6 +606,10 @@ export class Life {
     for (let i = 0; i < C.N; i++) { const r = C.riverRow(i); x.fillRect(P(C.roadAt(i)), P(C.blockLo(r)), (C.roadAt(i + 1) - C.roadAt(i)) * k + 0.5, (C.blockHi(r + 1) - C.blockLo(r)) * k); }
     x.fillStyle = '#8a929e';
     for (let kk = 0; kk <= C.N; kk += 8) { const r = C.riverRow(kk); x.fillRect(P(C.roadAt(kk)) - 1.5, P(C.blockLo(r)) - 1, 3, (C.blockHi(r + 1) - C.blockLo(r)) * k + 2); }
+    // the Underground: coloured lines between stations, white dots for stations
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    Object.entries(C.TUBE_SEQ).forEach(([l, seqs], li) => { x.strokeStyle = C.TUBE_LINES[l].color === '#000000' ? '#1a1a1a' : C.TUBE_LINES[l].color; x.lineWidth = 5; for (const seq of seqs) { x.beginPath(); seq.forEach((id, n) => { const s = C.TUBE_BY_ID[id], ox = (li % 3 - 1) * 3; n ? x.lineTo(P(s.x) + ox, P(s.z) + ox) : x.moveTo(P(s.x) + ox, P(s.z) + ox); }); x.stroke(); } });
+    for (const s of C.TUBE) { x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 2; x.beginPath(); x.arc(P(s.x), P(s.z), 5.5, 0, 7); x.fill(); x.stroke(); }
     x.font = '700 24px "Chakra Petch", sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(255,255,255,.85)'; x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 4;
     for (const [name, i, j] of C.DISTRICTS) x.fillText(name, P(C.blockAt(i)), P(C.blockAt(j)));
     this.drawMapBase = cv; return cv;
@@ -658,6 +760,7 @@ export class Life {
     x.fillStyle = '#9aa3ad'; for (const t of this.level.traffic) if (t.active) { const [px, py] = toPx(t.x, t.z); x.fillRect(px - 1.5, py - 1.5, 3, 3); }
     for (const p of players) { const [px, py] = toPx(p.x, p.z); x.fillStyle = p.color; x.beginPath(); x.arc(px, py, 3.2, 0, 7); x.fill(); }
     const h = this.home, [hx, hy] = toPx(h.x, h.z); x.font = '13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (const s of C.TUBE) { const [px, py] = toPx(s.x, s.z); if (px > 0 && py > 0 && px < S && py < S) { x.fillStyle = '#dc241f'; x.beginPath(); x.arc(px, py, 5, 0, 7); x.fill(); x.fillStyle = '#0019a8'; x.fillRect(px - 7, py - 1.5, 14, 3); } }
     if (hx > -8 && hy > -8 && hx < S + 8 && hy < S + 8) x.fillText('🏠', hx, hy);
     if (this.parked) { const [px, py] = toPx(this.parked.x, this.parked.z); x.fillText('🚗', px, py); }
     if (this.dest) { let [dx, dy] = toPx(this.dest.x, this.dest.z); dx = Math.max(8, Math.min(S - 8, dx)); dy = Math.max(8, Math.min(S - 8, dy)); x.fillText('📍', dx, dy); }

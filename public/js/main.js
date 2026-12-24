@@ -142,6 +142,7 @@ function buildMenu() {
       } else await auth.signIn($('authEmail').value.trim(), $('authPass').value);
       show('authModal', false); $('authPass').value = '';
       await sendAuth();
+      { const f = G.afterAuth; G.afterAuth = null; f?.(); }
     } catch (err) { $('authError').textContent = err.message; }
     btn.disabled = false;
   };
@@ -1431,6 +1432,13 @@ life = new Life({ world, $, show, toast, sfx, net, input, me, drive, getCode: ()
     renderAccount();
   } });
 drive.life = life;
+// game controllers: say hello, and A on the home screen starts a game
+addEventListener('gamepadconnected', (e) => toast(`🎮 ${/xbox|xinput/i.test(e.gamepad.id) ? 'Xbox controller' : /playstation|dualshock|dualsense|054c/i.test(e.gamepad.id) ? 'PlayStation controller' : 'Controller'} connected. Left stick moves, A jumps or boosts, Y gets in and out, Start opens the phone`, 4200));
+input.onPad = (k) => {
+  if (G.mode === 'menu' && k === 'a' && $('authModal').classList.contains('hidden')) $('btnQuick').click();
+  else if (G.mode === 'menu' && k === 'start') $('btnSettingsHome')?.click();
+  else if (k === 'b') document.querySelector('.modal:not(.hidden) [data-close]')?.click();
+};
 social.onTimesUp = () => { if (G.room) net.send({ t: 'leave' }); };
 voice = new Voice({ net, toast, onChange: () => paintVoice() });
 function paintVoice() {
@@ -1499,7 +1507,16 @@ net.connect().then(async () => {
   await authReady;
   await sendAuth();
   // links from the City Drive website (?mode=drive&go=1) start the game straight away
-  if (new URLSearchParams(location.search).get('go') === '1' && !new URLSearchParams(location.search).get('room')) { history.replaceState(null, '', '/play'); setTimeout(() => $('btnQuick').click(), 400); }
+  { const qp = new URLSearchParams(location.search), wantAuth = qp.get('auth');
+    if (qp.get('go') === '1' && !qp.get('room')) {
+      history.replaceState(null, '', '/play');
+      const start = () => setTimeout(() => { if (G.mode === 'menu') $('btnQuick').click(); }, 400);
+      // from the City Drive website: sign in or create a PARTYVERSE account first, then drive
+      if ((wantAuth === 'signin' || wantAuth === 'signup') && auth.enabled && !account) {
+        G.afterAuth = start; G.openAuth(wantAuth);
+        document.querySelector('#authModal [data-close]')?.addEventListener('click', () => { const f = G.afterAuth; G.afterAuth = null; if (f) { toast('Playing as a guest. Sign in any time from your profile', 3000); f(); } }, { once: true });
+      } else start();
+    } }
   { const qp = new URLSearchParams(location.search), fc = qp.get('friend');   // friend link or QR code
     if (fc) {
       history.replaceState(null, '', '/play');

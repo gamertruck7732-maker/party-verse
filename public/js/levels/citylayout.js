@@ -55,7 +55,7 @@ export const isWater = (i, j) => i >= 0 && i < N && j >= 0 && j < N && (j === ri
 // ---------- districts ----------
 // [name, centre i, centre j, character]
 export const DISTRICTS = [
-  ['The City', 64, 50, 'towers'], ['Westminster', 46, 58, 'mixed'], ['Soho', 48, 46, 'shops'], ['Camden', 46, 26, 'shops'],
+  ['City of London', 64, 50, 'towers'], ['Westminster', 46, 58, 'mixed'], ['Soho', 48, 46, 'shops'], ['Camden', 46, 26, 'shops'],
   ['Islington', 66, 28, 'houses'], ['Shoreditch', 80, 40, 'shops'], ['Hackney', 92, 22, 'houses'], ['Kensington', 22, 52, 'houses'],
   ['Chelsea', 28, 70, 'houses'], ['Southbank', 58, 70, 'mixed'], ['Brixton', 50, 96, 'houses'], ['Greenwich', 90, 92, 'houses'],
   ['Docklands', 96, 62, 'towers'], ['Notting Hill', 12, 38, 'houses'], ['Hampstead', 30, 8, 'houses'], ['Battersea', 34, 86, 'houses'],
@@ -85,7 +85,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   KIND[i * N + j] = ORDER[k];
 }
 // big parks (multi-block): [name, i0, j0, i1, j1]
-export const PARKS = [['Hyde Park', 26, 42, 33, 47], ['Regent\u2019s Park', 34, 18, 39, 23], ['Victoria Park', 96, 26, 100, 30], ['Greenwich Park', 86, 98, 90, 102], ['Battersea Park', 38, 70, 41, 73], ['Hampstead Heath', 24, 2, 31, 6], ['Clapham Common', 26, 98, 30, 101]];
+export const PARKS = [['Hyde Park', 26, 42, 33, 47], ['St James\u2019s Park', 39, 54, 42, 55], ['Regent\u2019s Park', 34, 18, 39, 23], ['Victoria Park', 96, 26, 100, 30], ['Greenwich Park', 86, 98, 90, 102], ['Battersea Park', 38, 70, 41, 73], ['Hampstead Heath', 24, 2, 31, 6], ['Clapham Common', 26, 98, 30, 101]];
 for (const [, i0, j0, i1, j1] of PARKS) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!isWater(i, j)) KIND[i * N + j] = K.PARK;
 export const parkAt = (i, j) => PARKS.find(([, i0, j0, i1, j1]) => i >= i0 && i <= i1 && j >= j0 && j <= j1)?.[0] || null;
 
@@ -93,21 +93,29 @@ export const parkAt = (i, j) => PARKS.find(([, i0, j0, i1, j1]) => i >= i0 && i 
 const landOff = (i, j) => { while (isWater(i, j)) j += j >= riverRow(i) ? 1 : -1; return [i, j]; };
 const rr = riverRow;
 export const LANDMARKS = [
-  { id: 'clock', name: 'Clock Tower', cat: 'landmark', at: [44, rr(44) - 1] },
-  { id: 'wheel', name: 'Observation Wheel', cat: 'landmark', at: [50, rr(50) + 2] },
-  { id: 'spire', name: 'The Spire', cat: 'landmark', at: [60, rr(60) + 2] },
+  { id: 'clock', name: 'Big Ben and the Houses of Parliament', cat: 'landmark', at: [44, rr(44) - 1] },
+  { id: 'abbey', name: 'Westminster Abbey', cat: 'landmark', at: [42, rr(42) - 2] },
+  { id: 'wheel', name: 'The London Eye', cat: 'landmark', at: [50, rr(50) + 2] },
+  { id: 'spire', name: 'The Shard', cat: 'landmark', at: [60, rr(60) + 2] },
   { id: 'cathedral', name: 'St Paul\u2019s Cathedral', cat: 'landmark', at: [62, 48] },
-  { id: 'palace', name: 'The Palace', cat: 'landmark', at: [38, 52] },
-  { id: 'museum', name: 'City Museum', cat: 'landmark', at: [24, 50] },
-  { id: 'station', name: 'Central Station', cat: 'landmark', at: [52, 30] },
-  { id: 'stadium', name: 'Stratford Stadium', cat: 'landmark', at: [106, 30] },
-  { id: 'power', name: 'Old Power Station', cat: 'landmark', at: [36, rr(36) + 3] },
-  { id: 'bridgeT', name: 'Tower Bridge View', cat: 'landmark', at: [72, rr(72) - 1] },
+  { id: 'gherkin', name: 'The Gherkin', cat: 'landmark', at: [66, 46] },
+  { id: 'palace', name: 'Buckingham Palace', cat: 'landmark', at: [38, 52] },
+  { id: 'trafalgar', name: 'Trafalgar Square', cat: 'landmark', at: [45, 53] },
+  { id: 'piccadilly', name: 'Piccadilly Circus', cat: 'landmark', at: [46, 48] },
+  { id: 'britmus', name: 'The British Museum', cat: 'landmark', at: [50, 38] },
+  { id: 'museum', name: 'Natural History Museum', cat: 'landmark', at: [24, 50] },
+  { id: 'station', name: 'King\u2019s Cross St Pancras', cat: 'landmark', at: [52, 30] },
+  { id: 'camden', name: 'Camden Market', cat: 'landmark', at: [44, 24] },
+  { id: 'stadium', name: 'London Stadium', cat: 'landmark', at: [106, 30] },
+  { id: 'power', name: 'Battersea Power Station', cat: 'landmark', at: [36, rr(36) + 3] },
+  { id: 'bridgeT', name: 'Tower of London and Tower Bridge', cat: 'landmark', at: [72, rr(72) - 1] },
+  { id: 'canary', name: 'Canary Wharf', cat: 'landmark', at: [96, rr(96) - 2] },
+  { id: 'observatory', name: 'Royal Observatory, Greenwich', cat: 'landmark', at: [88, 100] },
   { id: 'jobs', name: 'Job Centre', cat: 'jobcentre', at: [50, 42] },
   { id: 'depotE', name: 'Parcel Depot East', cat: 'depot', at: [94, 58] },
   { id: 'depotN', name: 'Parcel Depot North', cat: 'depot', at: [58, 14] },
   { id: 'depotW', name: 'Parcel Depot West', cat: 'depot', at: [14, 44] },
-  { id: 'taxiC', name: 'Taxi Rank, Central Station', cat: 'taxi', at: [53, 30] },
+  { id: 'taxiC', name: 'Taxi Rank, King\u2019s Cross', cat: 'taxi', at: [53, 30] },
   { id: 'taxiE', name: 'Taxi Rank, Shoreditch', cat: 'taxi', at: [82, 42] },
   { id: 'taxiS', name: 'Taxi Rank, Battersea', cat: 'taxi', at: [32, 84] },
   { id: 'postC', name: 'Post Office, Soho', cat: 'post', at: [46, 40] },
@@ -165,6 +173,7 @@ export function locate(x, z) {
   const dist = districtAt(bi, bj)[0];
   const park = parkAt(bi, bj);
   const onRoad = dx < roadW(ri) / 2 || dz < roadW(rj) / 2;
+  if (overWater(x, z)) return { i: bi, j: bj, street: 'River Thames', district: dist, park: null, onRoad: false, ns, k: ns ? ri : rj };
   return { i: bi, j: bj, street, district: dist, park, onRoad, ns, k: ns ? ri : rj };
 }
 
@@ -265,7 +274,7 @@ export const SHOP_ITEMS = {
   toys: [['kite', 'Kite', 8, null], ['teddy', 'Teddy bear', 10, null], ['rccar', 'Remote-control car', 20, null]],
   icecream: [['cone', 'Ice cream cone', 4, 'run'], ['sundae', 'Sundae', 8, 'run']],
   arcade: [['tokens', 'Arcade tokens', 5, null]],
-  service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow']],   // when your battery runs out
+  service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow'], ['fetch', 'Bring my car to me', 5, 'fetch']],   // when your battery runs out, or you left the car behind
 };
 
 // shops along a SHOPS block: 4 on the north side and 4 on the south, numbered along their street
@@ -364,7 +373,11 @@ export function parkPlace(name) {
 }
 // every place in a block
 export function placesIn(i, j) {
-  const k = kindAt(i, j);
+  const k = kindAt(i, j), t = TUBE_PLACES?.find(p => p.tube && TUBE_BY_ID[p.tube].i === i && TUBE_BY_ID[p.tube].j === j);
+  if (t) return [t, ...placesIn0(i, j, k)];
+  return placesIn0(i, j, k);
+}
+function placesIn0(i, j, k) {
   if (k === K.SHOPS || k === K.FLATS) return shopsOf(i, j);
   if (k === K.LANDMARK) return [landmarkPlace(landmarkAt(i, j))];
   if (k === K.CHARGE) return [chargerPlace(i, j)];
@@ -517,3 +530,62 @@ export function searchAddress(q, max = 12) {
   streets.sort((a, b) => b.exact - a.exact);
   return [...homes, ...streets].slice(0, max);
 }
+
+// ---------- the Underground ----------
+// stations: [id, name, block i, block j]. The entrance stands on the north-west corner of the block.
+export const TUBE_LINES = {
+  central: { name: 'Central', color: '#DC241F' }, northern: { name: 'Northern', color: '#000000' }, victoria: { name: 'Victoria', color: '#0098D4' },
+  jubilee: { name: 'Jubilee', color: '#A0A5A9' }, piccadilly: { name: 'Piccadilly', color: '#003688' }, district: { name: 'District', color: '#00782A' },
+  circle: { name: 'Circle', color: '#FFD300' }, elizabeth: { name: 'Elizabeth', color: '#6950A1' },
+};
+const ST = [
+  ['westminster', 'Westminster', 45, 60], ['waterloo', 'Waterloo', 52, 70], ['londonbridge', 'London Bridge', 62, 70], ['bank', 'Bank', 63, 51],
+  ['towerhill', 'Tower Hill', 70, 58], ['oxfordcircus', 'Oxford Circus', 42, 44], ['piccadilly', 'Piccadilly Circus', 47, 49], ['leicester', 'Leicester Square', 49, 51],
+  ['bondst', 'Bond Street', 37, 44], ['marblearch', 'Marble Arch', 34, 45], ['nottinghill', 'Notting Hill Gate', 16, 40], ['southken', 'South Kensington', 24, 55],
+  ['victoria', 'Victoria', 39, 58], ['kingscross', 'King\u2019s Cross St Pancras', 54, 31], ['euston', 'Euston', 47, 31], ['camden', 'Camden Town', 44, 21],
+  ['kentish', 'Kentish Town', 51, 9], ['hampstead', 'Hampstead', 31, 7], ['angel', 'Angel', 62, 28], ['highbury', 'Highbury & Islington', 68, 21],
+  ['liverpoolst', 'Liverpool Street', 70, 46], ['bethnal', 'Bethnal Green', 88, 33], ['stratford', 'Stratford', 105, 37], ['bowroad', 'Bow Road', 100, 50],
+  ['canarywharf', 'Canary Wharf', 95, 57], ['northgreenwich', 'North Greenwich', 90, 78], ['bermondsey', 'Bermondsey', 76, 73], ['elephant', 'Elephant & Castle', 58, 80],
+  ['stockwell', 'Stockwell', 46, 86], ['brixton', 'Brixton', 50, 96], ['clapham', 'Clapham Common', 30, 100], ['battersea', 'Battersea Power Station', 34, 84],
+  ['sloane', 'Sloane Square', 28, 66], ['fulham', 'Fulham Broadway', 8, 71], ['paddington', 'Paddington', 22, 40], ['bakerst', 'Baker Street', 34, 36],
+];
+const LINE_SEQ = {
+  central: [['nottinghill', 'marblearch', 'bondst', 'oxfordcircus', 'bank', 'liverpoolst', 'bethnal', 'stratford']],
+  northern: [['hampstead', 'kentish', 'camden', 'euston', 'kingscross', 'angel', 'bank', 'londonbridge', 'elephant', 'stockwell', 'clapham'], ['euston', 'leicester', 'waterloo', 'elephant'], ['stockwell', 'battersea']],
+  victoria: [['brixton', 'stockwell', 'victoria', 'oxfordcircus', 'euston', 'kingscross', 'highbury']],
+  jubilee: [['bakerst', 'bondst', 'westminster', 'waterloo', 'londonbridge', 'bermondsey', 'canarywharf', 'northgreenwich', 'stratford']],
+  piccadilly: [['southken', 'piccadilly', 'leicester', 'kingscross']],
+  district: [['fulham', 'southken', 'sloane', 'victoria', 'westminster', 'towerhill', 'bowroad'], ['nottinghill', 'southken']],
+  circle: [['paddington', 'bakerst', 'kingscross', 'liverpoolst', 'towerhill', 'westminster', 'victoria', 'sloane', 'southken', 'nottinghill', 'paddington']],
+  elizabeth: [['paddington', 'bondst', 'liverpoolst', 'canarywharf'], ['liverpoolst', 'stratford']],
+};
+export const TUBE = ST.map(([id, name, i0, j0]) => {
+  let i = i0, j = j0; while (isWater(i, j)) j += j >= riverRow(i) ? 1 : -1;
+  const x = blockLo(i) + 1.6, z = blockLo(j) + 1.6;
+  return { id, name, i, j, x, z, lines: Object.keys(LINE_SEQ).filter(l => LINE_SEQ[l].some(seq => seq.includes(id))) };
+});
+export const TUBE_BY_ID = Object.fromEntries(TUBE.map(s => [s.id, s]));
+export const TUBE_SEQ = LINE_SEQ;
+export const tubeAt = (i, j) => TUBE.find(s => s.i === i && s.j === j) || null;
+// stops between two stations (fewest stops, any lines) and the lines to take
+export function tubeTrip(a, b) {
+  if (a === b) return { stops: 0, lines: [] };
+  // cheapest route over (station, line) states: each stop costs 1, each change of line costs 3
+  const adj = new Map(); const add = (u, v, l) => { if (!adj.has(u)) adj.set(u, []); adj.get(u).push([v, l]); };
+  for (const [l, seqs] of Object.entries(LINE_SEQ)) for (const seq of seqs) for (let k = 1; k < seq.length; k++) { add(seq[k - 1], seq[k], l); add(seq[k], seq[k - 1], l); }
+  const best = new Map(), open = [[0, 0, a, null, null]];   // [cost, stops, station, line, prevKey]
+  const back = new Map();
+  while (open.length) {
+    open.sort((x, y) => x[0] - y[0]);
+    const [cost, stops, u, line, prev] = open.shift(), key = u + '|' + line;
+    if (best.has(key)) continue; best.set(key, cost); back.set(key, prev);
+    if (u === b) {
+      const lines = []; for (let k = key; k; k = back.get(k)) { const l = k.split('|')[1]; if (l !== 'null' && lines[0] !== l) lines.unshift(l); }
+      return { stops, lines };
+    }
+    for (const [v, l] of adj.get(u) || []) { const c = cost + 1 + (line && l !== line ? 3 : 0); if (!best.has(v + '|' + l)) open.push([c, stops + 1, v, l, key]); }
+  }
+  return null;
+}
+export function tubePlace(s) { return { id: 'T' + s.id, kind: 'tube', cat: 'tube', icon: '🚇', name: `${s.name} station`, label: s.lines.map(l => TUBE_LINES[l].name).join(', '), x: s.x, z: s.z, side: 0, street: streetNameOf('ew', s.j, s.i), district: districtAt(s.i, s.j)[0], address: `${streetNameOf('ew', s.j, s.i)}, ${districtAt(s.i, s.j)[0]}`, tube: s.id }; }
+export const TUBE_PLACES = TUBE.map(tubePlace);

@@ -64,19 +64,24 @@ export function roomKind(p) {
 export function buildInterior(p, opts = {}) {
   const kind = roomKind(p); if (!kind) return null;
   const L = LOOK[kind], [W, D] = L.size, HH = H * (L.tall || 1);
-  const g = new THREE.Group(), boxes = [], spots = [];
+  const g = new THREE.Group(), boxes = [], spots = [], anims = [], staff = [], lightMats = [], lamps = [];
+  const shopCat = opts.cat || p.cat;
   const R = rnd(Math.abs(hashStr(p.id || p.name || 'x')) % 2147483646 + 1);
-  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.7, metalness: o.m ?? 0, map: o.map || null, emissive: o.e ?? 0x000000, emissiveIntensity: o.ei ?? 1, transparent: !!o.t, opacity: o.t ?? 1 });
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.7, metalness: o.m ?? 0, map: o.map || null, emissive: o.e ?? 0x000000, emissiveMap: o.emap || null, emissiveIntensity: o.ei ?? 1, transparent: !!o.t, opacity: o.t ?? 1 });
+  const fx = {};
   const BOX = new THREE.BoxGeometry(1, 1, 1), CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 20), SPH = new THREE.SphereGeometry(0.5, 20, 14);
   const add = (geo, mat, x, y, z, sx, sy, sz, o = {}) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (o.ry) m.rotation.y = o.ry; m.castShadow = o.cast ?? true; m.receiveShadow = true; g.add(m); return m; };
   // a solid piece of furniture you bump into (and can stand on if it's low)
   const box = (mat, x, y, z, w, h, d, o = {}) => { const m = add(BOX, mat, x, y + h / 2, z, w, h, d, o); if (o.solid !== false) boxes.push({ x, z, hx: (o.ry ? (Math.abs(Math.cos(o.ry)) * w + Math.abs(Math.sin(o.ry)) * d) : w) / 2, hz: (o.ry ? (Math.abs(Math.sin(o.ry)) * w + Math.abs(Math.cos(o.ry)) * d) : d) / 2, top: y + h }); return m; };
-  const spot = (x, z, icon, label, act, r = 1.8) => spots.push({ x, z, icon, label, act, r });
+  const spot = (x, z, icon, label, act, r = 1.8, extra = {}) => { const s = { x, z, icon, label, act, r, ...extra }; spots.push(s); return s; };
+  // somewhere to sit: walk up, press E, sit down facing ry
+  const seat = (x, z, ry, y, label = 'Sit down', extra = {}) => spot(x + Math.sin(ry) * 0.7, z + Math.cos(ry) * 0.7, '🪑', label, 'sit', 1.0, { seat: { x, z, ry, y }, ...extra });
 
   // floor, walls, ceiling
   const fl = L.floor;
   const floorMap = fl[0] === 'wood' ? canvasTex('wood' + fl[1], 512, 512, planks(fl[1]), [W / 4, D / 4]) : fl[0] === 'tile' ? canvasTex('tile' + fl[1] + fl[2], 256, 256, tiles(fl[1], fl[2]), [W / 2.4, D / 2.4]) : canvasTex('carpet' + fl[1], 256, 256, carpet(fl[1]), [W / 3, D / 3]);
-  add(BOX, M(0xffffff, { map: floorMap, r: fl[0] === 'tile' ? 0.35 : 0.8 }), 0, -0.05, 0, W, 0.1, D, { cast: false });
+  const floorMat = fl[0] === 'carpet' ? M(0xffffff, { map: floorMap, r: 0.95 }) : new THREE.MeshPhysicalMaterial({ map: floorMap, roughness: fl[0] === 'tile' ? 0.22 : 0.45, clearcoat: fl[0] === 'tile' ? 0.8 : 0.5, clearcoatRoughness: fl[0] === 'tile' ? 0.08 : 0.25, envMapIntensity: 1 });
+  add(BOX, floorMat, 0, -0.05, 0, W, 0.1, D, { cast: false });
   const wallMat = M(0xffffff, { map: kind === 'pub' ? canvasTex('brick', 256, 256, brick, [W / 3, HH / 2]) : canvasTex('plaster' + L.wall, 128, 128, plaster(L.wall), [W / 4, 1]) });
   const ceil = M(L.dark ? 0x15121c : 0xf4f2ee);
   add(BOX, ceil, 0, HH + 0.05, 0, W, 0.1, D, { cast: false });
@@ -92,8 +97,23 @@ export function buildInterior(p, opts = {}) {
   }
   box(wallMat, 0, 2.5, D / 2 + T / 2, door, HH - 2.5, T, { cast: false, solid: false });
   // the door: daylight beyond it, and the way out
-  add(BOX, M(0xffffff, { e: 0xdfeeff, ei: 1.4 }), 0, 1.25, D / 2 + T + 0.02, door, 2.5, 0.04, { cast: false });
-  boxes.push({ x: 0, z: D / 2 + T + 0.4, hx: door / 2, hz: 0.3, top: 99 });
+  add(BOX, M(0xffffff, { e: 0xdfeeff, ei: 1.4 }), 0, 1.25, D / 2 + T + 0.6, door, 2.5, 0.04, { cast: false });   // daylight outside
+  boxes.push({ x: 0, z: D / 2 + T + 0.9, hx: door / 2, hz: 0.3, top: 99 });
+  const doorAt = { x: 0, z: D / 2 + T / 2 };
+  if (kind === 'home') {
+    const hinge = new THREE.Group(); hinge.position.set(-door / 2, 0, D / 2 + T / 2); g.add(hinge);
+    const leaf = new THREE.Mesh(BOX, M(new THREE.Color().setHSL(R(), 0.5, 0.32).getHex(), { r: 0.45 })); leaf.scale.set(door - 0.06, 2.45, 0.08); leaf.position.set(door / 2, 1.23, 0); leaf.castShadow = true; hinge.add(leaf);
+    const knob = new THREE.Mesh(SPH, M(0xd9b44a, { m: 1, r: 0.2 })); knob.scale.setScalar(0.09); knob.position.set(door - 0.25, 1.05, -0.08); hinge.add(knob);
+    let a = 0; anims.push((dt, st) => { const want = Math.hypot(st.x - doorAt.x, st.z - doorAt.z) < 2.6 ? -1.45 : 0; a += (want - a) * Math.min(1, dt * 4); hinge.rotation.y = a; });
+  } else {
+    const glassM = new THREE.MeshPhysicalMaterial({ color: 0xcfe6f5, roughness: 0.04, metalness: 0, transmission: 0.0, transparent: true, opacity: 0.3, envMapIntensity: 1.6 });
+    const frameM = M(0x2b2f36, { m: 0.8, r: 0.3 });
+    const panels = [-1, 1].map(s => { const gp = new THREE.Group(); gp.position.set(s * door / 4, 0, D / 2 + T / 2); g.add(gp); const pa = new THREE.Mesh(BOX, glassM); pa.scale.set(door / 2 - 0.04, 2.45, 0.04); pa.position.y = 1.23; gp.add(pa); for (const fy of [0.03, 2.45]) { const fr = new THREE.Mesh(BOX, frameM); fr.scale.set(door / 2, 0.06, 0.07); fr.position.y = fy; gp.add(fr); } return { gp, s }; });
+    let o = 0; anims.push((dt, st) => { const want = Math.hypot(st.x - doorAt.x, st.z - doorAt.z) < 3.2 ? 1 : 0; o += (want - o) * Math.min(1, dt * 5); for (const { gp, s } of panels) gp.position.x = s * (door / 4 + o * door / 2.1); });
+  }
+  // a light switch by the door
+  add(BOX, M(0xf4f2ee, { r: 0.4 }), door / 2 + 0.55, 1.25, D / 2 - 0.02, 0.12, 0.18, 0.03, { cast: false });
+  spot(door / 2 + 0.6, D / 2 - 0.7, '💡', 'Switch the lights', 'lights', 0.9);
   add(BOX, M(0x2b2b2b, { r: 0.9 }), 0, 0.01, D / 2 - 0.8, 2.2, 0.02, 1.2, { cast: false });   // doormat
   spot(0, D / 2 - 0.9, '🚪', 'Go back outside', 'exit', 1.5);
   // skirting
@@ -101,12 +121,24 @@ export function buildInterior(p, opts = {}) {
   for (const [x, z, w, d] of [[0, -D / 2 + 0.03, W, 0.06], [-W / 2 + 0.03, 0, 0.06, D], [W / 2 - 0.03, 0, 0.06, D]]) add(BOX, skirt, x, 0.07, z, w, 0.14, d, { cast: false });
 
   // lights: glowing ceiling panels plus a few real lights (no shadows: cheap on every device)
-  const panel = M(0xffffff, { e: L.light, ei: L.dark ? 1.0 : 0.9 });
+  const panel = M(0xffffff, { e: L.light, ei: L.dark ? 1.0 : 0.9 }); lightMats.push(panel);
   const nx = Math.max(2, Math.round(W / 6)), nz = Math.max(2, Math.round(D / 6));
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) add(BOX, panel, -W / 2 + (i + 0.5) * W / nx, HH - 0.02, -D / 2 + (j + 0.5) * D / nz, 1.4, 0.04, 0.6, { cast: false });
   g.add(new THREE.HemisphereLight(L.light, L.dark ? 0x221a30 : 0x6e655c, L.dark ? 0.45 : 0.55));
   const lights = opts.low ? 1 : 3;
-  for (let i = 0; i < lights; i++) { const pl = new THREE.PointLight(L.light, L.dark ? 16 : 14, Math.max(W, D) * 1.1, 1.6); pl.position.set(-W / 3 + i * W / 3 * (lights > 1 ? 1 : 0), HH - 0.6, -D / 6); g.add(pl); }
+  for (let i = 0; i < lights; i++) {
+    const pl = new THREE.PointLight(L.light, L.dark ? 16 : 14, Math.max(W, D) * 1.1, 1.6); pl.position.set(-W / 3 + i * W / 3 * (lights > 1 ? 1 : 0), HH - 0.6, -D / 6);
+    if (i === 1 && opts.hq) { pl.castShadow = true; pl.shadow.mapSize.set(opts.hq ? 1024 : 512, opts.hq ? 1024 : 512); pl.shadow.bias = -0.004; pl.shadow.radius = 4; pl.position.set(0, HH - 0.5, 0); }
+    g.add(pl); lamps.push([pl, pl.intensity]);
+  }
+  // pendant shades over the middle of the room (warm rooms)
+  if (['cafe', 'pub', 'home', 'books', 'food'].includes(kind)) for (let i = -1; i <= 1; i++) {
+    const x = i * W / 3.2, z = -D / 8, shade = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.34, 20, 1, true), M(0x1d1f22, { m: 0.6, r: 0.4 })); shade.material.side = THREE.DoubleSide;
+    shade.position.set(x, HH - 1.1, z); g.add(shade); add(CYL, M(0x111111), x, HH - 0.55, z, 0.012, 1.1, 0.012, { cast: false });
+    const bulb = new THREE.Mesh(SPH, M(0xffffff, { e: L.light, ei: 3 })); bulb.scale.setScalar(0.12); bulb.position.set(x, HH - 1.2, z); g.add(bulb); lightMats.push(bulb.material);
+  }
+  let lightsOn = true;
+  const setLights = (on) => { lightsOn = on; for (const [pl, i] of lamps) pl.intensity = on ? i : i * 0.04; for (const m of lightMats) m.emissiveIntensity = on ? (m.userData.ei ??= m.emissiveIntensity) : 0.05; };
   const acc = M(L.accent, { r: 0.55 });
 
   // ---------- furniture by kind ----------
@@ -116,7 +148,8 @@ export function buildInterior(p, opts = {}) {
     add(BOX, acc, x, 0.5, z + 0.46, w, 0.9, 0.02, { cast: false });
     // till, and someone working behind it
     add(BOX, M(0x1a1a1a, { r: 0.3 }), x + w / 2 - 0.6, 1.25, z, 0.4, 0.3, 0.35);
-    person(x - 0.4, z - 1.0, 0, R() > 0.5 ? 0x2f6fd8 : L.accent);
+    const who = person(x - 0.4, z - 1.0, 0, R() > 0.5 ? 0x2f6fd8 : L.accent);
+    staff.push({ x, z: z + 1.4, who, said: false });
     spot(x, z + 1.4, '🛎️', label, act, 2.2);
   };
   const person = (x, z, ry, shirt) => {
@@ -128,12 +161,27 @@ export function buildInterior(p, opts = {}) {
     const hr = new THREE.Mesh(SPH, M([0x2b1d14, 0x5a3a22, 0xd8b26a, 0x111111][Math.floor(R() * 4)])); hr.scale.set(0.32, 0.18, 0.32); hr.position.y = 1.72; s.add(hr);
     s.traverse(o => { if (o.isMesh) o.castShadow = true; });
     g.add(s); boxes.push({ x, z, hx: 0.3, hz: 0.3, top: 99 });
+    // idle: look around now and then
+    const ph = R() * 10, base = ry; anims.push((dt, st, t) => { hd.rotation.y = Math.sin(t * 0.6 + ph) * 0.5; s.rotation.y = base + Math.sin(t * 0.25 + ph) * 0.08; hr.rotation.y = hd.rotation.y; });
+    return s;
   };
   const table = (x, z, round = true, chairs = 2) => {
     const top = M(round ? 0xf2ece3 : 0x8a5a3b, { r: 0.4 });
     if (round) { add(CYL, top, x, 0.74, z, 0.9, 0.05, 0.9); add(CYL, M(0x222222, { m: 0.6, r: 0.4 }), x, 0.37, z, 0.08, 0.74, 0.08); boxes.push({ x, z, hx: 0.42, hz: 0.42, top: 0.77 }); }
     else box(top, x, 0, z, 1.4, 0.76, 0.8);
-    for (let k = 0; k < chairs; k++) { const a = k * Math.PI * 2 / chairs, cx = x + Math.sin(a) * 0.85, cz = z + Math.cos(a) * 0.85; box(acc, cx, 0, cz, 0.45, 0.46, 0.45); add(BOX, acc, cx + Math.sin(a) * 0.2, 0.75, cz + Math.cos(a) * 0.2, Math.abs(Math.cos(a)) * 0.42 + 0.04, 0.6, Math.abs(Math.sin(a)) * 0.42 + 0.04); }
+    for (let k = 0; k < chairs; k++) { const a = k * Math.PI * 2 / chairs; chair(x + Math.sin(a) * 0.95, z + Math.cos(a) * 0.95, a + Math.PI); }
+  };
+  // a chair you can sit on, and push about by walking into it
+  const chair = (x, z, ry) => {
+    const c = new THREE.Group(); c.position.set(x, 0, z); c.rotation.y = ry; g.add(c);
+    const leg = M(0x2a2a2a, { m: 0.7, r: 0.35 });
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = new THREE.Mesh(BOX, leg); l.scale.set(0.04, 0.44, 0.04); l.position.set(a * 0.19, 0.22, b * 0.19); l.castShadow = true; c.add(l); }
+    const st = new THREE.Mesh(BOX, acc); st.scale.set(0.46, 0.05, 0.46); st.position.y = 0.46; st.castShadow = st.receiveShadow = true; c.add(st);
+    const bk = new THREE.Mesh(BOX, acc); bk.scale.set(0.46, 0.5, 0.05); bk.position.set(0, 0.74, -0.21); bk.castShadow = true; c.add(bk);
+    const bx = { x, z, hx: 0.25, hz: 0.25, top: 0.5, push: c };
+    boxes.push(bx);
+    // facing: ry points the way the chair faces (the seat's front is +z in its own space)
+    spots.push({ x, z, icon: '🪑', label: 'Sit down', act: 'sit', r: 0.95, prop: bx, seat: { x, z, ry, y: 0.48 }, live: true });
   };
   const shelf = (x, z, w, ry = 0, cols = null) => {
     const wood = M(0xe9e6e1, { r: 0.6 });
@@ -152,7 +200,14 @@ export function buildInterior(p, opts = {}) {
   const back = -D / 2;
   if (kind === 'cafe' || kind === 'food' || kind === 'pub') {
     counter(0, back + 2.2, Math.min(8, W - 4), kind === 'pub' ? 'Order at the bar' : 'Order at the counter');
-    if (kind === 'cafe') { box(M(0x9aa4ad, { m: 0.8, r: 0.3 }), -2.2, 1.1, back + 2.2, 0.7, 0.6, 0.5, { solid: false }); add(BOX, M(0x2a2a2a), -2.2, 1.6, back + 2.2, 0.6, 0.1, 0.45); }
+    if (kind === 'cafe') {
+      box(M(0x9aa4ad, { m: 0.9, r: 0.22 }), -2.2, 1.1, back + 2.2, 0.7, 0.6, 0.5, { solid: false }); add(BOX, M(0x2a2a2a), -2.2, 1.6, back + 2.2, 0.6, 0.1, 0.45);
+      const puffs = []; for (let k = 0; k < 10; k++) { const m = new THREE.Mesh(SPH, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); m.scale.setScalar(0.12); g.add(m); puffs.push({ m, t: k / 10 }); }
+      let steam = 0; fx.steam = () => { steam = 3.5; };
+      anims.push((dt) => { steam = Math.max(0, steam - dt); for (const p2 of puffs) { p2.t = (p2.t + dt * 0.7) % 1; p2.m.position.set(-2.2 + Math.sin(p2.t * 9) * 0.06, 1.75 + p2.t * 0.9, back + 2.3); p2.m.scale.setScalar(0.08 + p2.t * 0.22); p2.m.material.opacity = steam > 0 ? (1 - p2.t) * 0.55 * Math.min(1, steam) : 0; } });
+      spot(-2.2, back + 3.6, '☕', 'Make a flat white (6 🪙)', 'brew', 1.3);
+    }
+    if (kind === 'pub') for (let k = 0; k < 5; k++) { const x = -3 + k * 1.5; box(M(0x5a3a22, { r: 0.6 }), x, 0, back + 3.4, 0.42, 0.75, 0.42, { solid: false }); seat(x, back + 3.4, Math.PI, 0.78, 'Sit at the bar'); }
     if (kind === 'pub') for (let i = 0; i < 6; i++) add(CYL, M(0xd9a441, { m: 0.8, r: 0.2 }), -2.5 + i, 1.45, back + 2.2, 0.06, 0.4, 0.06);
     // menu boards
     add(BOX, M(0x1d2420, { r: 0.9 }), 0, 3, back + 0.05, 4.5, 1.1, 0.06, { cast: false });
@@ -166,12 +221,22 @@ export function buildInterior(p, opts = {}) {
     const isBook = kind === 'books', aisles = Math.max(2, Math.floor((W - 6) / 3.4));
     for (let i = 0; i < aisles; i++) shelf(-W / 2 + 3.2 + i * 3.4, back + D * 0.42, D * 0.45, 1, isBook ? [0x6b3b2a, 0x1f4e79, 0x2e6b3a, 0x8c2f39, 0xc49a3a, 0x3d3d3d] : null);
     shelf(0, back + 0.4, W - 2, 0, isBook ? [0x6b3b2a, 0x1f4e79, 0x2e6b3a, 0x8c2f39] : null);
-    for (let i = 0; i < aisles; i++) spot(-W / 2 + 3.2 + i * 3.4 + 1.6, back + D * 0.42, isBook ? '📚' : '🛒', isBook ? 'Browse the books' : 'Browse the shelves', 'menu', 1.6);
+    for (let i = 0; i < aisles; i++) for (const dz of [-D * 0.12, D * 0.12]) spot(-W / 2 + 3.2 + i * 3.4 + 1.6, back + D * 0.42 + dz, isBook ? '📚' : '🛒', isBook ? 'Take a book off the shelf' : 'Pick something off the shelf', 'pick', 1.3);
     // tills by the door
     for (let i = 0; i < (kind === 'supermarket' ? 3 : 1); i++) { const x = W / 2 - 2.6 - i * 2.6, z = D / 2 - 3; box(M(0x3a3f47, { r: 0.4 }), x, 0, z, 0.9, 0.95, 2); add(BOX, M(0x111111), x, 0.96, z + 0.3, 0.7, 0.02, 1.2, { cast: false }); }
     person(W / 2 - 3.4, D / 2 - 2.6, -Math.PI / 2, L.accent);
-    spot(W / 2 - 2.6, D / 2 - 1.4, '🧾', 'Pay at the till', 'menu', 1.8);
-    if (kind === 'supermarket') { for (let i = 0; i < 4; i++) { box(M(0xd8e6f0, { t: 0.55, r: 0.1, m: 0.3 }), -W / 2 + 0.6, 0, back + 2 + i * 2.2, 1, 2, 2); } }
+    spot(W / 2 - 2.6, D / 2 - 1.4, '🧾', 'Pay at the till', 'pay', 1.8);
+    if (kind === 'supermarket') for (let i = 0; i < 4; i++) {
+      const z = back + 2 + i * 2.2;
+      box(M(0xe9eef2, { r: 0.4 }), -W / 2 + 0.6, 0, z, 1, 2.1, 2);
+      for (let lv = 0; lv < 3; lv++) for (let k = 0; k < 5; k++) add(BOX, M(new THREE.Color().setHSL(R(), 0.6, 0.5).getHex(), { r: 0.3 }), -W / 2 + 0.75, 0.45 + lv * 0.55, z - 0.75 + k * 0.38, 0.3, 0.3, 0.2, { cast: false });
+      add(BOX, M(0xffffff, { e: 0xdff4ff, ei: 0.6 }), -W / 2 + 0.25, 1.05, z, 0.04, 1.9, 1.9, { cast: false });
+      const hinge = new THREE.Group(); hinge.position.set(-W / 2 + 1.12, 0, z - 0.98); g.add(hinge);
+      const glass = new THREE.Mesh(BOX, new THREE.MeshPhysicalMaterial({ color: 0xd8ecf7, transparent: true, opacity: 0.35, roughness: 0.05, envMapIntensity: 1.5 })); glass.scale.set(0.04, 2, 1.94); glass.position.set(0, 1.05, 0.97); hinge.add(glass);
+      let a = 0, want = 0; const open = () => { want = 1; setTimeout(() => want = 0, 3500); };
+      anims.push((dt) => { a += (want - a) * Math.min(1, dt * 5); hinge.rotation.y = -a * 1.4; });
+      spot(-W / 2 + 2, z, '🧊', 'Open the fridge and grab something', 'fridge', 1.1, { open });
+    }
     plant(-W / 2 + 0.8, D / 2 - 1.2);
   } else if (kind === 'clothes') {
     for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
@@ -186,6 +251,7 @@ export function buildInterior(p, opts = {}) {
     add(BOX, M(0xcfe0ee, { m: 1, r: 0.05 }), W / 2 - 2, 1.4, back + 0.66, 2.3, 2.3, 0.02, { cast: false });
     counter(W / 2 - 3, D / 2 - 3.2, 3, 'Try on the clothes', 'menu');
     spot(-W / 2 + 4, back + 5, '👕', 'Browse the clothes', 'menu', 2.5);
+    spot(W / 2 - 2, back + 1.6, '🪞', 'Try on outfits in the mirror', 'avatar', 1.4);
   } else if (kind === 'cardealer') {
     // the cars themselves are drawn by the game; here: plinths and a desk
     const n = opts.cars || 4;
@@ -200,25 +266,29 @@ export function buildInterior(p, opts = {}) {
       box(M(0xd9d2c5, { r: 0.5 }), x, 0, back + 3, 2.2, 0.76, 1);
       add(BOX, M(0x111418, { r: 0.3, e: 0x203a66, ei: 0.6 }), x, 1.1, back + 2.8, 0.8, 0.5, 0.05);
       person(x, back + 2.1, 0, R() > 0.5 ? 0x2463b6 : 0x4b5563);
-      box(acc, x, 0, back + 4.1, 0.5, 0.46, 0.5);
+      chair(x + 1.2, back + 4.2, Math.PI);
     }
     spot(-W / 2 + 3, back + 4.6, '💼', kind === 'office' ? 'Ask about shifts' : 'Find a job', 'menu', 2.4);
-    for (let i = 0; i < 6; i++) box(acc, -W / 2 + 2 + i * 0.7, 0, D / 2 - 3.5, 0.5, 0.46, 0.5);   // waiting seats
+    for (let i = 0; i < 6; i++) { box(acc, -W / 2 + 2 + i * 0.7, 0, D / 2 - 3.5, 0.5, 0.46, 0.5, { solid: false }); seat(-W / 2 + 2 + i * 0.7, D / 2 - 3.5, Math.PI, 0.48, 'Take a seat'); }   // waiting seats
+    boxes.push({ x: -W / 2 + 2 + 2.5 * 0.7, z: D / 2 - 3.5, hx: 2.1, hz: 0.25, top: 0.5 });
     plant(W / 2 - 0.8, D / 2 - 1.2); art(W / 2 - 0.05, -1, -Math.PI / 2, 2, 1.2);
   } else if (kind === 'arcade') {
     for (let i = 0; i < Math.floor((W - 2) / 1.6); i++) for (const z of [back + 0.8, back + 6]) {
       const x = -W / 2 + 1.5 + i * 1.6, hue = R();
       box(M(new THREE.Color().setHSL(hue, 0.7, 0.35).getHex(), { r: 0.4 }), x, 0, z, 1, 1.9, 0.9);
-      add(BOX, M(0x000000, { e: new THREE.Color().setHSL(R(), 0.8, 0.55).getHex(), ei: 1.6 }), x, 1.35, z + (z < back + 3 ? 0.46 : -0.46), 0.75, 0.55, 0.02, { cast: false });
+      const scr = add(BOX, M(0x000000, { e: new THREE.Color().setHSL(R(), 0.8, 0.55).getHex(), ei: 1.6 }), x, 1.35, z + (z < back + 3 ? 0.46 : -0.46), 0.75, 0.55, 0.02, { cast: false });
+      const ph = R() * 6; anims.push((dt, st, t) => { scr.material.emissive.setHSL((t * 0.05 + ph) % 1, 0.8, 0.5); });
+      spot(x, z + (z < back + 3 ? 1.3 : -1.3), '🕹️', 'Play this machine (5 🪙 tokens)', 'arcade', 0.8);
       add(BOX, M(0x000000, { e: new THREE.Color().setHSL(hue, 0.9, 0.6).getHex(), ei: 2 }), x, 1.95, z, 1, 0.14, 0.9, { cast: false });
     }
     spot(0, back + 3.4, '🕹️', 'Play the Party Show', 'party', 3);
     counter(W / 2 - 3, D / 2 - 3, 3, 'Prize counter', 'menu');
   } else if (kind === 'cinema') {
-    add(BOX, M(0xffffff, { e: 0xd8e4ff, ei: 1.6 }), 0, 2.4, back + 0.1, W - 3, 2.6, 0.04, { cast: false });   // the screen
+    const film = screenTex('film', 512, 256); add(BOX, M(0x000000, { e: 0xffffff, ei: 1.2, emap: film.tex }), 0, 2.4, back + 0.1, W - 3, 2.6, 0.04, { cast: false }); anims.push((dt, st, t) => film.draw(t));   // the screen
     for (let r2 = 0; r2 < 4; r2++) for (let i = 0; i < Math.floor((W - 5) / 0.9); i++) {
       const x = -W / 2 + 3 + i * 0.9, z = back + 5 + r2 * 1.6;
       box(M(0x8c1c2c, { r: 0.8 }), x, 0, z, 0.75, 0.5, 0.7, { solid: false }); add(BOX, M(0x8c1c2c, { r: 0.8 }), x, 0.85, z + 0.33, 0.75, 0.8, 0.12);
+      if (r2 === 1 || r2 === 2) spots.push({ x, z: z - 0.6, icon: '🍿', label: 'Sit and watch the film', act: 'sit', r: 0.5, seat: { x, z, ry: Math.PI, y: 0.5 } });
     }
     boxes.push({ x: 0, z: back + 7.4, hx: (W - 5) / 2, hz: 3, top: 0.55 });
     spot(W / 2 - 1.6, back + 6, '🍿', 'Watch the film', 'menu', 2);
@@ -229,14 +299,18 @@ export function buildInterior(p, opts = {}) {
     add(BOX, M(new THREE.Color().setHSL(R(), 0.4, 0.5).getHex(), { r: 1 }), -2, 0.01, -0.6, 3.4, 0.02, 2.4, { cast: false });   // rug
     box(M(0x7a5435, { r: 0.6 }), -2, 0, -0.6, 1.4, 0.42, 0.7);                       // coffee table
     box(M(0x222222, { r: 0.4 }), -2, 0, -2.4, 2.4, 0.5, 0.5);                       // TV unit
-    add(BOX, M(0x0b0d12, { r: 0.2, e: 0x1d3a6b, ei: 0.8 }), -2, 1.25, -2.4, 1.8, 1, 0.06);
-    spot(-2, -0.2, '📺', 'Watch TV', 'tv', 1.8);
+    const tv = screenTex('tv', 256, 144), tvM = M(0x0b0d12, { r: 0.15, e: 0xffffff, ei: 0, emap: tv.tex });
+    add(BOX, tvM, -2, 1.25, -2.4, 1.8, 1, 0.06); let tvOn = false; fx.tv = () => { tvOn = !tvOn; tvM.emissiveIntensity = tvOn ? 1.3 : 0; return tvOn; };
+    anims.push((dt, st, t) => { if (tvOn) tv.draw(t); });
+    spot(-2, -1.4, '📺', 'Turn the TV on or off', 'tv', 1.0);
+    for (const sx of [-2.8, -1.2]) seat(sx, 1.0, Math.PI, 0.48, 'Sit on the sofa');
     box(M(0xf0ede8), 1.8, 0, back + 1.4, 2, 0.5, 2.2); add(BOX, M(0x3d5a80, { r: 1 }), 1.8, 0.55, back + 1.7, 2.02, 0.12, 1.6); add(BOX, M(0xffffff, { r: 1 }), 1.8, 0.62, back + 0.6, 1.6, 0.14, 0.45);
     box(M(0x7a5435), 1.8, 0, back + 0.15, 2.3, 1.1, 0.12);
-    spot(1.8, back + 3, '😴', 'Have a rest', 'rest', 1.8);
+    spot(1.8, back + 3, '😴', 'Get into bed for a rest', 'rest', 1.4, { seat: { x: 1.8, z: back + 1.5, ry: Math.PI, y: 0.62, lie: true } });
     for (let i = 0; i < 4; i++) box(M(i === 2 ? 0xd8dbe0 : 0xf2efe9, { r: 0.4 }), W / 2 - 0.4, 0, -2 + i * 0.9, 0.7, 0.92, 0.88);
     add(BOX, M(0x3a3a3a, { r: 0.3 }), W / 2 - 0.4, 0.95, -0.65, 0.7, 0.04, 3.6, { cast: false });
-    box(M(0x7a5435, { r: 0.5 }), W / 2 - 2.6, 0, -0.6, 1.2, 0.76, 1.2); for (const s of [-1, 1]) box(acc, W / 2 - 2.6 + s * 0.9, 0, -0.6, 0.45, 0.46, 0.45);
+    box(M(0x7a5435, { r: 0.5 }), W / 2 - 2.6, 0, -0.6, 1.2, 0.76, 1.2); for (const s of [-1, 1]) chair(W / 2 - 2.6 + s * 0.95, -0.6, s > 0 ? -Math.PI / 2 : Math.PI / 2);
+    spot(W / 2 - 0.9, -1.3, '🍳', 'Cook something in the kitchen', 'cook', 1.0);
     spot(W / 2 - 2.6, 0.6, '🏠', 'Your home: share your address, move house', 'menu', 1.6);
     plant(-W / 2 + 0.8, D / 2 - 1.2); art(-W / 2 + 0.05, -1, Math.PI / 2); art(-2, back + 0.05, 0, 1.8, 1);
   } else if (kind === 'hall') {
@@ -246,10 +320,46 @@ export function buildInterior(p, opts = {}) {
     add(BOX, M(new THREE.Color().setHSL(0.02, 0.5, 0.35).getHex(), { r: 1 }), 0, 0.01, 1, 3, 0.02, D - 4, { cast: false });   // red carpet
     for (let i = 0; i < 3; i++) art(-W / 2 + 0.05, back + 4 + i * 4, Math.PI / 2, 2.2, 1.5), art(W / 2 - 0.05, back + 4 + i * 4, -Math.PI / 2, 2.2, 1.5);
     spot(0, back + 5, '📸', 'Read about it and take a photo', 'menu', 2.6);
+    for (const s of [-1, 1]) { box(M(0x6b4a2e, { r: 0.6 }), s * 3, 0, back + D * 0.6, 2.4, 0.45, 0.55); seat(s * 3, back + D * 0.6, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0.47, 'Sit on the bench'); }
     for (let i = 0; i < 4; i++) person(-4 + R() * 8, back + 6 + R() * (D - 9), R() * 6, new THREE.Color().setHSL(R(), 0.5, 0.5).getHex());
   }
 
   g.position.y = INSIDE_Y;
-  return { group: g, boxes, spots, W, D, kind, spawn: { x: 0, z: D / 2 - 3.4, ry: Math.PI } };
+  fx.lights = () => { setLights(!lightsOn); return lightsOn; };
+  const t0 = performance.now() / 1000;
+  // per frame: doors, people, screens, fridges. st = where you are in the room
+  const update = (dt, st) => { const t = performance.now() / 1000 - t0; for (const a of anims) a(dt, st, t); };
+  return { group: g, boxes, spots, staff, fx, update, W, D, kind, shopCat, spawn: { x: 0, z: D / 2 - 3.4, ry: Math.PI } };
+}
+// moving pictures for screens: a TV channel and a film, drawn on a canvas a few times a second
+function screenTex(kind, w, h) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  let last = -1;
+  const draw = (t) => {
+    if (t - last < 0.12) return; last = t;
+    if (kind === 'tv') {
+      const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, `hsl(${(t * 20) % 360},60%,35%)`); g.addColorStop(1, `hsl(${(t * 20 + 120) % 360},60%,20%)`);
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      x.fillStyle = 'rgba(255,255,255,.9)'; x.beginPath(); x.arc(w * (0.3 + 0.2 * Math.sin(t)), h * 0.55, 18 + 6 * Math.sin(t * 3), 0, 7); x.fill();
+      x.fillStyle = '#c8102e'; x.fillRect(0, h - 26, w, 26); x.fillStyle = '#fff'; x.font = 'bold 14px sans-serif';
+      const msg = 'PARTYVERSE NEWS  •  Tube running well  •  Sunny in the city  •  New Superchargers opening  •  ';
+      x.fillText(msg + msg, -((t * 40) % x.measureText(msg).width), h - 8);
+      x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText('PV1', w - 40, 18);
+    } else {
+      // the film: a car chase across a sunset skyline
+      const sky = x.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#1b1f4b'); sky.addColorStop(0.6, '#e2725b'); sky.addColorStop(1, '#f6c177');
+      x.fillStyle = sky; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#fbe7a1'; x.beginPath(); x.arc(w * 0.7, h * 0.62, 34, 0, 7); x.fill();
+      for (let i = 0; i < 14; i++) { const bx = ((i * 61 - t * 60) % (w + 80) + w + 80) % (w + 80) - 40, bh = 40 + ((i * 37) % 70); x.fillStyle = '#20172b'; x.fillRect(bx, h * 0.78 - bh, 34, bh); }
+      x.fillStyle = '#120d19'; x.fillRect(0, h * 0.78, w, h);
+      const cx = w * 0.45 + Math.sin(t * 2) * 20; x.fillStyle = '#e6edf3'; x.fillRect(cx, h * 0.72, 60, 14); x.fillRect(cx + 12, h * 0.66, 32, 10);
+      x.fillStyle = '#ffde8a'; x.fillRect(cx + 56, h * 0.735, 6, 4);
+      x.fillStyle = 'rgba(0,0,0,.8)'; x.fillRect(0, 0, w, 18); x.fillRect(0, h - 18, w, 18);
+    }
+    tex.needsUpdate = true;
+  };
+  draw(0);
+  return { tex, draw };
 }
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; }

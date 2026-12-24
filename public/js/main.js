@@ -1168,7 +1168,7 @@ function frame() {
       a.char.animate(dt, { grounded: true, diving: false, stunned: false, speed: 0 });
       dots.push({ x, z, color: playerInfo(id)?.avatar?.shirtColor || '#ff4fa3' });
     }
-    me.char.animate(dt, walking ? { grounded: life.walker.onGround, diving: false, stunned: false, speed: life.walker.speed || 0 } : { grounded: true, diving: false, stunned: false, speed: 0 });
+    me.char.animate(dt, walking ? { grounded: life.walker.onGround, diving: false, stunned: false, speed: life.walker.speed || 0, sit: life.sitting ? (life.sitting.lie ? 2 : 1) : 0 } : { grounded: true, diving: false, stunned: false, speed: 0 });
     life?.frame(dt);
     drive.hud(dots);
     setHum(G.muted || walking ? null : c.speed, c.boosting);

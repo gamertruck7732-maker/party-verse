@@ -573,7 +573,7 @@ export class Character {
     const av = this.avatar;
     this.hatG.add(buildHat(on ? 'crown' : av.hat, this.dims.head, av.hatColor, av.accentColor));
   }
-  animate(dt, { grounded, diving, stunned, speed, boost = false }) {
+  animate(dt, { grounded, diving, stunned, speed, boost = false, sit = 0 }) {
     this.t += dt;
     if (grounded && !this.lastGround) this.squash = 1;
     this.lastGround = grounded;
@@ -598,6 +598,13 @@ export class Character {
     const sy = 1 - this.squash * 0.15;
     this.rig.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
     this.headG.rotation.y = Math.sin(this.t * 0.7) * 0.08 * (1 - run);
+    // sitting (1): legs forward, hands in lap. lying down (2): flat on your back
+    if (sit) {
+      const lie = sit === 2;
+      for (const l of this.legs) l.rotation.x = L(l.rotation.x, lie ? 0 : -1.5, k);
+      for (const a of this.arms) { a.rotation.x = L(a.rotation.x, lie ? 0 : -0.55, k); a.rotation.z = L(a.rotation.z, 0, k); }
+      this.rig.rotation.x = L(this.rig.rotation.x, lie ? -1.5 : 0, k); this.rig.position.y = 0; this.rig.scale.set(1, 1, 1);
+    }
     // emotes override the pose for a moment
     if (this.sayT > 0) {
       this.sayT -= dt;

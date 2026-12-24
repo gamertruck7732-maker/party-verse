@@ -9,7 +9,7 @@ function canvas(w, h) { const c = document.createElement('canvas'); c.width = w;
 function tex(c, srgb = true) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;   // clamped to what the GPU supports
   return t;
 }
 // normal map from a height canvas (white = high)

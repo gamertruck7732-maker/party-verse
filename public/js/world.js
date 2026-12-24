@@ -1,4 +1,5 @@
 // Renderer, scene, sky, lights and the third-person camera rig.
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -29,7 +30,7 @@ const GradeShader = {
 export const PRESETS = {
   ultra:    { label: 'Ultra',    pr: 2,    msaa: 4, bloom: 0.6,  grade: true,  shadow: 4096, span: 70, env: true,  clouds: true,  fps: 0 },
   high:     { label: 'High',     pr: 1.5,  msaa: 4, bloom: 0.5,  grade: true,  shadow: 2048, span: 55, env: true,  clouds: true,  fps: 0 },
-  balanced: { label: 'Balanced', pr: 1.25, msaa: 0, bloom: 0,    grade: false, shadow: 1024, span: 42, env: true,  clouds: true,  fps: 0 },
+  balanced: { label: 'Balanced', pr: 1.25, msaa: 2, bloom: 0,    grade: false, shadow: 1024, span: 42, env: true,  clouds: true,  fps: 0 },
   saver:    { label: 'Battery saver', pr: 0.85, msaa: 0, bloom: 0, grade: false, shadow: 0, span: 0, env: false, clouds: false, fps: 30 },
 };
 
@@ -235,6 +236,17 @@ export class World {
     R.shadowMap.autoUpdate = false; R.setScissorTest(true);
     for (const { cam, x, y, w, h } of views) { const vy = H - y - h; R.setViewport(x, vy, w, h); R.setScissor(x, vy, w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); R.render(this.scene, cam); }
     R.setScissorTest(false); R.setViewport(0, 0, el.clientWidth, H); R.shadowMap.autoUpdate = auto;
+  }
+  // draw a camera's view into a 2D canvas (used by the phone's live car cameras). Call before the main frame.
+  snapshotTo(cam, canvas) {
+    const R = this.renderer, el = R.domElement, pr = R.getPixelRatio(), w = canvas.width, h = canvas.height;
+    this.renderViews([{ cam, x: 0, y: el.clientHeight - h, w, h }]);
+    canvas.getContext('2d').drawImage(el, 0, el.height - h * pr, w * pr, h * pr, 0, 0, w, h);
+  }
+  // soft studio lighting for reflections indoors (instead of the sky)
+  roomEnv() {
+    if (!this.roomEnvRT) { if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.renderer); this.roomEnvRT = this.pmrem.fromScene(new RoomEnvironment(), 0.04); }
+    return this.roomEnvRT.texture;
   }
   // a still from a camera, as a JPEG data URL (drawn before the main frame, so it never flashes on screen)
   snapshot(cam, w = 320, h = 180) {

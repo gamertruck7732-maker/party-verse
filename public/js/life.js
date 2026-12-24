@@ -25,7 +25,7 @@ const UI = `
 <div id="phone" class="modal hidden"><div class="modal-card phone-card">
   <button class="close" data-close="phone" aria-label="Close">✕</button>
   <div class="ph-batt" id="phBatt"></div>
-  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button><button data-tab="car">🚗 Car</button></div>
+  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button><button data-tab="car">🚗 Car</button><button data-tab="bag">🎒 Bag</button></div>
   <section data-pane="maps">
     <input id="navQ" class="ph-q" placeholder="Search places, addresses, streets or districts" autocomplete="off">
     <div class="ph-chips" id="navChips"></div>
@@ -35,13 +35,14 @@ const UI = `
   </section>
   <section data-pane="jobs" class="hidden"><div id="jobPane"></div></section>
   <section data-pane="car" class="hidden"><div id="carPane"></div></section>
+  <section data-pane="bag" class="hidden"><div id="bagPane"></div></section>
   <section data-pane="home" class="hidden"><div id="homePane"></div></section>
 </div></div>
 <div id="lfCoach" class="lf-coach hidden" role="status"><small id="lcStep"></small><b id="lcTitle"></b><p id="lcText"></p><div class="lc-acts"><button id="lcSkip" class="btn small">Skip tutorial</button><button id="lcNext" class="btn small primary">Next</button></div></div>
 <div id="tubeRide" class="tube-ride hidden"><div class="tr-roundel"><i></i><b id="trName"></b></div><p id="trLine"></p><small>Please mind the gap between the train and the platform.</small></div>
 <div id="carCams" class="car-cams hidden" aria-label="Car cameras"><figure data-cam="front"><figcaption>Front</figcaption></figure><figure data-cam="rear"><figcaption>Rear</figcaption></figure><figure data-cam="left"><figcaption>Left</figcaption></figure><figure data-cam="right"><figcaption>Right</figcaption></figure></div>
 <div id="rideAsk" class="ride-ask hidden" role="alertdialog" aria-live="assertive"><p id="rideAskText"></p><div><button class="btn primary" id="rideYes">Let them in</button><button class="btn" id="rideNo">No thanks</button></div></div>
-<div id="rideChip" class="ride-chip hidden"></div>
+<div id="rideChip" class="ride-chip hidden"></div><div id="basketChip" class="basket-chip hidden"></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
   <button class="close" data-close="placeModal" aria-label="Close">✕</button>
   <div id="placeBody"></div>
@@ -168,6 +169,13 @@ export class Life {
   walkStep(h, act) {
     if (this.riding) return this.rideStep(h);
     const w = this.walker, inp = this.input, mv = inp.move();
+    if (this.sitting) {
+      const st = this.sitting;
+      if (Math.hypot(mv.x, mv.z) > 0.3 || act.jump) return this.standUp();
+      const hip = this.me.char.dims?.legH ?? 0.8;
+      Object.assign(w, { x: st.x, z: st.z, y: st.y - (st.lie ? -0.12 : hip), ry: st.ry, vx: 0, vz: 0, vy: 0, speed: 0, onGround: true });
+      return;
+    }
     const run = (inp.keys?.has('ShiftLeft') || inp.keys?.has('ShiftRight') || Math.hypot(mv.x, mv.z) > 0.92 && (inp.touch?.active || inp.pad) || inp.pad?.rt > 0.5) ? 1 : 0;
     const buff = (this.buffs.run > Date.now() ? 1.25 : 1) * (this.buffs.fit > Date.now() ? 1.15 : 1);
     const sp = (run ? RUN : WALK) * buff;
@@ -192,6 +200,13 @@ export class Life {
       if (d >= r) continue;
       if (d < 1e-4) { if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) { dx = Math.sign(lx) || 1; dz = 0; } else { dx = 0; dz = Math.sign(lz) || 1; } d = 0; } else { dx /= d; dz /= d; }
       const pen = r - d, wx = dx * cs + dz * sn, wz = -dx * sn + dz * cs;
+      if (b.push && ins) {   // light furniture: it slides away instead of stopping you
+        const hw = ins.I.W / 2 - 0.5, hd = ins.I.D / 2 - 0.5;
+        b.x = Math.max(ins.ox - hw, Math.min(ins.ox + hw, b.x - wx * pen * 1.05)); b.z = Math.max(ins.oz - hd, Math.min(ins.oz + hd, b.z - wz * pen * 1.05));
+        b.push.position.x = b.x - ins.ox; b.push.position.z = b.z - ins.oz; b.push.rotation.y += (Math.random() - 0.5) * 0.02;
+        if (!this.scrapeAt || performance.now() - this.scrapeAt > 600) { this.scrapeAt = performance.now(); this.sfx.bump?.(); }
+        continue;
+      }
       nx += wx * pen; nz += wz * pen;
     }
     w.x = nx; w.z = nz; w.y += w.vy * h;
@@ -320,11 +335,11 @@ export class Life {
     if (ap.phase === 'charge') {
       const k = 1.35;
       const need = Math.min(1, this.autoNeed(Math.hypot(ap.final.x - c.x, ap.final.z - c.z) * k + 700));
-      if (this.battery >= need || this.battery >= 0.995) {
+      if (this.battery >= 0.995) {                     // always charge to full before leaving a Supercharger
         ap.used.push(ap.toCharger.id); if (ap.used.length > 6) ap.used.shift();
         ap.check = 8;                                    // give it a moment before checking again
         ap.phase = null; ap.toCharger = null; ap.mode = null;
-        this.toast(this.battery < need ? `🔋 Fully charged. ${ap.final.name} is a long way, so I'll stop again on the way` : `🔋 Charged to ${Math.round(this.battery * 100)}%. Continuing to ${ap.final.name}`, 3400);
+        this.toast(need >= 0.999 ? `🔋 Charged to 100%. ${ap.final.name} is a long way, so I'll stop again on the way` : `🔋 Charged to 100%. Continuing to ${ap.final.name}`, 3400);
         this.say(`Charged. Continuing to ${ap.final.name}.`);
         this.setDest(ap.final);
       }
@@ -558,7 +573,9 @@ export class Life {
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
     const P = this.pos(), c = this.drive.car;
     this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
-    this.level.stream(P.x, P.z, 1);
+    const S = this.camView && this.parked ? this.parked : P;
+    this.level.stream(S.x, S.z, this.camView ? 3 : 1);
+    if (this.inside) { const I = this.inside; I.I.update(dt, { x: this.walker.x - I.ox, z: this.walker.z - I.oz }); for (const s of I.I.spots) if (s.wprop) { s.x = s.wprop.x - I.ox; s.z = s.wprop.z - I.oz; } }
     this.t = (this.t || 0) + dt;
     if (this.t > 0.25) { this.t = 0; this.slow(P); }
     this.guide(P);
@@ -595,9 +612,12 @@ export class Life {
       const I = this.inside, lx = P.x - I.ox, lz = P.z - I.oz;
       let best = null; for (const s of I.I.spots) { const d = Math.hypot(s.x - lx, s.z - lz); if (d < s.r && (!best || d < best.d)) best = { ...s, d }; }
       this.$('lfStreet').textContent = `Inside ${I.p.name}`;
+      if (this.sitting) best = { act: 'stand', icon: '🧍', label: this.sitting.lie ? 'Get up' : 'Stand up', d: 0 };
+      if (best?.act === 'pay') { const n = this.basket?.length || 0; best = { ...best, label: n ? `Pay for ${n} ${n === 1 ? 'thing' : 'things'} (${this.basket.reduce((a, b) => a + b.price, 0)} 🪙)` : 'Pay at the till (your basket is empty)' }; }
+      for (const st of I.I.staff) if (!st.said && Math.hypot(st.x - lx, st.z - lz) < 4.5) { st.said = true; const G2 = { cafe: 'Hiya! What can I get you?', food: 'Hello! Eat in or take away?', pub: 'Evening! What are you having?', supermarket: 'Morning! Need a hand finding anything?', clothes: 'Hi there, shout if you want a different size', cardealer: 'Welcome in! Fancy a test drive?', arcade: 'Prizes at the counter when you\u2019re done!', cinema: 'Tickets and snacks here!', jobcentre: 'Looking for work? Take a seat', office: 'Here for a shift?', books: 'Let me know if you\u2019re after anything in particular' }; this.toast(`💬 "${G2[I.I.kind] || 'Hello! Let me know if you need anything'}"`, 2600); }
       this.near = best ? { inSpot: true, ...best, name: best.label } : null;
       this.show('lfPrompt', !!best);
-      if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = best.act === 'exit' ? 'Go out' : 'Go'; }
+      if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = { exit: 'Go out', sit: 'Sit', stand: 'Stand', pick: 'Pick up', fridge: 'Open', pay: 'Pay', lights: 'Switch', tv: 'Switch', arcade: 'Play', brew: 'Make', avatar: 'Try on', cook: 'Cook', rest: 'Lie down' }[best.act] || 'Go'; }
       return;
     }
     if (this.riding) { this.near = null; this.show('lfPrompt', true); this.$('lfPromptText').textContent = `🚗 Riding with ${this.riding.name}`; this.$('lfPromptBtn').textContent = 'Get out'; return; }
@@ -743,11 +763,15 @@ export class Life {
     this.toast(`🚚 Towed to ${ch.name}. Stay parked here while it charges`, 4200);
   }
   onSpent(m) {
+    if (m.err && this.paying) { this.basket = this.payItems.filter((it, i) => i >= this.paid.length); this.paying = 0; this.paintBasket(); return this.toast(`${m.err}. Your basket is still full`, 3200); }
     if (m.err) { this.towing = false; return this.toast(m.err, 3000); }
     if (m.fx === 'tow') { this.onAccount?.(m); this.sfx.coin?.(); return this.towed(); }
     this.onAccount?.(m);
     const now = Date.now();
-    if (m.fx === 'run') { this.buffs.run = now + 3 * 60e3; this.toast(`😋 ${m.name}. You feel full of energy: run faster for 3 minutes`, 3000); }
+    if (this.paying > 0) { this.paying--; this.addBag(m); this.paid.push(m.name); this.sfx.coin?.(); if (!this.paying) this.toast(`🧾 Paid for ${this.paid.length} ${this.paid.length === 1 ? 'thing' : 'things'}. They're in your 🎒 bag`, 2800); return; }
+    if (m.item === 'tokens' && this.arcading) { this.arcading = false; const sc = Math.round(500 + Math.random() * 9500) * 10; this.sfx.win?.(); return this.toast(`🕹️ Game over! You scored ${sc.toLocaleString()}${sc > 80000 ? '. New high score!' : ''}`, 3000); }
+    if (m.item === 'flatwhite' && this.brewing) { this.brewing = false; this.buffs.run = now + 3 * 60e3; LS.set('pv-buffs', this.buffs); this.sfx.coin?.(); return this.toast('☕ A perfect flat white. You run faster for 3 minutes', 2800); }
+    if (m.fx === 'run' || m.fx == null) { this.addBag(m); this.toast(`🎒 ${m.name} is in your bag. Open 📱 Bag to ${m.fx === 'run' ? 'eat or drink it' : 'use it'}`, 3000); }
     else if (m.fx === 'fit') { this.buffs.fit = now + 10 * 60e3; this.toast(`💪 Good workout! You run faster for 10 minutes`, 3000); }
     else this.toast(`🛍️ You bought ${m.name.toLowerCase().startsWith('a') ? '' : 'a '}${m.name.toLowerCase()}`, 2400);
     LS.set('pv-buffs', this.buffs); this.sfx.coin?.();
@@ -926,7 +950,8 @@ export class Life {
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     document.querySelectorAll('#phone [data-pane]').forEach(s => s.classList.toggle('hidden', s.dataset.pane !== t));
     if (t === 'maps') { this.drawMap(); if (!this.$('navResults').children.length) this.chip('supercharger', false, true); }
-    else if (t === 'jobs') this.paintJobPane(); else if (t === 'car') this.paintCarPane(); else this.paintHomePane();
+    else if (t === 'jobs') this.paintJobPane(); else if (t === 'car') this.paintCarPane(); else if (t === 'bag') this.paintBagPane(); else this.paintHomePane();
+    if (t !== 'car') this.camView = false;
   }
   chip(k, go = false, quiet = false) {
     const P = this.pos();
@@ -1341,13 +1366,18 @@ export class Life {
     const lock = this.carLock(), opt = (v, icon, t, sub) => `<button class="car-opt${lock === v ? ' on' : ''}" data-lock="${v}" aria-pressed="${lock === v}"><b>${icon} ${t}</b><small>${sub}</small></button>`;
     const tog = (k, d, t, sub) => `<label class="car-tog"><input type="checkbox" data-set="${k}"${LS.get(k, d) ? ' checked' : ''}><span><b>${t}</b><small>${sub}</small></span></label>`;
     const pas = [...this.passengers.entries()];
-    let html = `<h3 class="ph-h">Who can get in</h3><div class="car-opts">
+    let live = this.parked && (this.onFoot || this.riding)
+      ? `<button class="btn primary" data-x="watch">📹 Watch my car live</button><div id="phCams" class="ph-cams hidden">${['front', 'rear', 'left', 'right'].map(c => `<figure><canvas data-cam="${c}" width="320" height="180"></canvas><figcaption>${c[0].toUpperCase() + c.slice(1)}</figcaption></figure>`).join('')}</div>`
+      : '';
+    if (live) live = `<h3 class="ph-h">Your car, live</h3>` + live;
+    let html = live + `<h3 class="ph-h">Who can get in</h3><div class="car-opts">
       ${opt('friends', '🤝', 'Friends', 'Friends get straight in. Others can\u2019t')}
       ${opt('ask', '✋', 'Ask me', 'Friends get straight in. Anyone else has to ask')}
       ${opt('locked', '🔒', 'Locked', 'Nobody else gets in')}</div>`;
     html += `<h3 class="ph-h">Passengers</h3>` + (this.riding ? `<p class="hint">You're riding in ${esc(this.riding.name)}'s car. <button class="btn" data-x="getout">Get out</button></p>`
       : pas.length ? `<ul class="car-pas">${pas.map(([id, n]) => `<li>👤 ${esc(n)} <button class="btn" data-kick="${id}">Ask to get out</button></li>`).join('')}</ul>`
       : `<p class="hint">Nobody's in your car. Friends can walk up to it while you're in it and get in.</p>`);
+    if (!live) html += `<p class="hint">Park and walk away, and you can watch your car's cameras live from here.</p>`;
     html += `<h3 class="ph-h">Cameras</h3>${tog('pv-cams', false, '📹 Show all four cameras', 'Front, rear and both sides, live while you drive')}${tog('pv-rearcam', true, '🔙 Rear camera when reversing', 'Comes on by itself when you back up')}`;
     html += `<h3 class="ph-h">Sentry Mode</h3>${tog('pv-sentry', true, '🛡️ Sentry Mode', 'Your parked car watches while you\u2019re away, and records a still if anyone gets close')}`;
     html += this.sentry.length ? `<ul class="sentry-list">${this.sentry.map(e => `<li>${e.img ? `<img src="${e.img}" alt="${esc(e.cam)} camera still">` : '<i class="sentry-pending">📹</i>'}<div><b>${esc(e.text)}</b><small>${e.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${e.cam} camera</small></div></li>`).join('')}</ul><button class="btn" data-x="clear">Clear recordings</button>` : `<p class="hint">No recordings yet. Sentry Mode starts when you park and walk away.</p>`;
@@ -1357,6 +1387,8 @@ export class Life {
     el.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { const id = b.dataset.kick; this.net.send({ t: 'car', k: 'kick', to: id }); this.passengers.delete(id); this.paintRideChip(); this.paintCarPane(); });
     el.querySelector('[data-x="getout"]')?.addEventListener('click', () => { this.show('phone', false); this.endRide(); });
     el.querySelector('[data-x="clear"]')?.addEventListener('click', () => { this.sentry = []; this.paintCarPane(); });
+    el.querySelector('[data-x="watch"]')?.addEventListener('click', (e) => { const on = !this.camView; this.phoneCams(on); e.target.textContent = on ? '⏹ Stop watching' : '📹 Watch my car live'; });
+    if (this.camView) { this.phoneCams(true); const wb = el.querySelector('[data-x="watch"]'); if (wb) wb.textContent = '⏹ Stop watching'; }
   }
 
   // ---------- going inside buildings ----------
@@ -1372,14 +1404,17 @@ export class Life {
     this.goingIn = true;
     this.fade(() => {
       this.goingIn = false;
-      const I = buildInterior(p, { low: this.world.qualityKey === 'saver', cars: CARS.length });
+      const qk = this.world.qualityKey, I = buildInterior(p, { low: qk === 'saver', hq: qk === 'ultra', cars: CARS.length, cat: p.cat });
       const ox = p.x, oz = p.z; I.group.position.x = ox; I.group.position.z = oz;
       if (kind === 'cardealer') CARS.forEach((k, i) => { const m = buildCar(i, ['#e9edf2', '#c0392b', '#1f2937', '#2463b6'][i % 4]); m.position.set(-I.W / 2 + I.W * (i + 0.5) / CARS.length, 0.12, -I.D / 2 + 6); m.rotation.y = 0.6; m.traverse(o => { if (o.isMesh) o.castShadow = true; }); I.group.add(m); I.boxes.push({ x: m.position.x, z: m.position.z, hx: 1.9, hz: 1.9, top: 1.6 }); });
       this.level.add(I.group);
       const w = this.walker;
-      this.inside = { p, I, ox, oz, Y: INSIDE_Y, boxes: I.boxes.map(b => ({ ...b, x: b.x + ox, z: b.z + oz, top: b.top + INSIDE_Y })), from: { x: w.x, y: w.y, z: w.z, ry: w.ry }, light: [this.world.sun.intensity, this.world.hemi.intensity], fog: this.world.scene.fog ? [this.world.scene.fog.near, this.world.scene.fog.far] : null };
+      const wb = new Map(), wboxes = I.boxes.map(b => { const w2 = { ...b, x: b.x + ox, z: b.z + oz, top: b.top + INSIDE_Y }; wb.set(b, w2); return w2; });
+      for (const s of I.spots) if (s.prop) s.wprop = wb.get(s.prop);
+      this.inside = { p, I, ox, oz, Y: INSIDE_Y, boxes: wboxes, from: { x: w.x, y: w.y, z: w.z, ry: w.ry }, light: [this.world.sun.intensity, this.world.hemi.intensity], fog: this.world.scene.fog ? [this.world.scene.fog.near, this.world.scene.fog.far] : null };
       if (this.world.scene.fog) { this.world.scene.fog.near = 400; this.world.scene.fog.far = 900; }
-      this.inside.env = this.world.scene.environmentIntensity; this.world.scene.environmentIntensity = 0.12;
+      this.inside.env = this.world.scene.environmentIntensity; this.inside.envMap = this.world.scene.environment;
+      if (qk !== 'saver') { this.world.scene.environment = this.world.roomEnv(); this.world.scene.environmentIntensity = 0.32; } else this.world.scene.environmentIntensity = 0.12;
       this.world.sun.intensity *= 0.18; this.world.hemi.intensity *= 0.15;
       Object.assign(w, { x: ox + I.spawn.x, z: oz + I.spawn.z, y: INSIDE_Y, vx: 0, vz: 0, vy: 0, ry: I.spawn.ry, onGround: true });
       this.input.yaw = 0; this.input.pitch = 0.22;
@@ -1392,7 +1427,9 @@ export class Life {
     const done = () => {
       I.I.group.removeFromParent(); I.I.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose?.(); o.material?.map?.dispose(); o.material?.dispose?.(); } });
       [this.world.sun.intensity, this.world.hemi.intensity] = I.light;
-      if (I.env != null) this.world.scene.environmentIntensity = I.env;
+      if (I.env != null) { this.world.scene.environmentIntensity = I.env; this.world.scene.environment = I.envMap; }
+      if (this.sitting) this.sitting = null;
+      if (this.basket?.length) { this.toast('🧺 You put the things in your basket back on the shelves', 2600); this.basket = []; this.paintBasket(); }
       if (I.fog && this.world.scene.fog) [this.world.scene.fog.near, this.world.scene.fog.far] = I.fog;
       const w = this.walker; Object.assign(w, { ...I.from, vx: 0, vz: 0, vy: 0, ry: I.from.ry + Math.PI, onGround: true });
       this.input.yaw = w.ry + Math.PI;
@@ -1402,12 +1439,98 @@ export class Life {
     if (now) return done();
     this.fade(done);
   }
+  sitDown(s) {
+    const I = this.inside, st = s.wprop ? { x: s.wprop.x, z: s.wprop.z } : { x: I.ox + s.seat.x, z: I.oz + s.seat.z };
+    this.sitting = { ...st, ry: s.seat.ry, y: I.Y + s.seat.y, lie: !!s.seat.lie, prop: s.wprop };
+    this.input.yaw = s.seat.ry + Math.PI; this.sfx.click?.();
+  }
+  standUp() {
+    const st = this.sitting; if (!st) return; this.sitting = null;
+    const w = this.walker; Object.assign(w, { x: st.x + Math.sin(st.ry) * 0.85, z: st.z + Math.cos(st.ry) * 0.85, y: this.inside ? this.inside.Y : 0, vy: 0 });
+  }
+  paintBasket() {
+    const b = this.basket || [], el = this.$('basketChip');
+    el.textContent = b.length ? `🧺 ${b.length} · ${b.reduce((a, x) => a + x.price, 0)} 🪙` : ''; this.show('basketChip', !!b.length);
+  }
+  payBasket() {
+    const b = this.basket || [];
+    if (!b.length) return this.toast('🧺 Your basket is empty. Pick something off the shelves first', 2400);
+    if (this.paying) return;
+    this.paying = b.length; this.paid = []; this.payItems = b.slice(); for (const it of b) this.net.send({ t: 'spend', cat: it.cat, item: it.id });
+    this.basket = []; this.paintBasket();
+  }
+
+  // ---------- your bag: everything you buy ----------
+  bag() { return LS.get('pv-bag', {}); }
+  addBag(m, cat) {
+    const bag = this.bag(), k = m.item; bag[k] = bag[k] || { name: m.name, fx: m.fx, n: 0 }; bag[k].n++; LS.set('pv-bag', bag);
+    if (!this.$('phone').classList.contains('hidden') && !this.$('bagPane').closest('section').classList.contains('hidden')) this.paintBagPane();
+  }
+  useBag(k) {
+    const bag = this.bag(), it = bag[k]; if (!it) return;
+    const now = Date.now(), kind = this.inside?.I.kind, park = !!C.locate(this.pos().x, this.pos().z).park;
+    const USE = {
+      ticket: () => kind === 'cinema' ? '🎬 You hand over your ticket and settle in for the film' : null,
+      map: () => { this.openPhone('maps'); return '🗺️ You open the A–Z'; },
+      kite: () => park ? '🪁 You fly your kite high over the park' : null,
+      flowers: () => '💐 They smell lovely',
+      novel: () => '📖 You read a chapter. Whodunnit?', comic: () => '💥 Ka-pow! A great read',
+      teddy: () => '🧸 A big cuddle', rccar: () => '🏎️ You whizz it round in circles', loaf: () => '🍞 Still warm',
+      popcorn: () => '🍿 Crunch', snacks: () => '🥨 Road-trip snacks: sorted',
+    };
+    let msg;
+    if (it.fx === 'run') { this.buffs.run = now + 3 * 60e3; LS.set('pv-buffs', this.buffs); msg = `😋 ${it.name}. You run faster for 3 minutes`; }
+    else if (USE[k]) { msg = USE[k](); if (msg === null) return this.toast(k === 'ticket' ? '🎟️ Use your ticket inside a cinema' : '🪁 Take your kite to a park', 2400); }
+    else msg = `✨ You use the ${it.name.toLowerCase()}`;
+    const keep = ['map', 'kite', 'teddy', 'rccar', 'novel', 'comic', 'flowers'].includes(k);
+    if (!keep) { it.n--; if (it.n <= 0) delete bag[k]; LS.set('pv-bag', bag); }
+    this.toast(msg, 2600); this.sfx.click?.(); this.paintBagPane();
+  }
+  paintBagPane() {
+    const bag = Object.entries(this.bag()), ICON = { flatwhite: '☕', croissant: '🥐', hotchoc: '🍫', sausageroll: '🌭', doughnut: '🍩', loaf: '🍞', meal: '🥪', snacks: '🥨', flowers: '💐', margherita: '🍕', pepperoni: '🍕', fishchips: '🐟', chips: '🍟', novel: '📕', comic: '📗', map: '🗺️', ticket: '🎟️', popcorn: '🍿', kite: '🪁', teddy: '🧸', rccar: '🏎️', cone: '🍦', sundae: '🍨' };
+    const verb = (k, it) => it.fx === 'run' ? (/coffee|white|choc/i.test(it.name) ? 'Drink' : 'Eat') : 'Use';
+    this.$('bagPane').innerHTML = bag.length
+      ? `<h3 class="ph-h">Your bag</h3><ul class="bag-list">${bag.map(([k, it]) => `<li><span class="bag-ico">${ICON[k] || '🛍️'}</span><span><b>${esc(it.name)}</b><small>${it.n > 1 ? `× ${it.n}` : ''}${it.fx === 'run' ? `${it.n > 1 ? ' · ' : ''}Run faster for 3 min` : ''}</small></span><button class="btn" data-use="${k}">${verb(k, it)}</button></li>`).join('')}</ul>`
+      : `<p class="hint">Your bag is empty. Everything you buy in the city's shops ends up here.</p>`;
+    this.$('bagPane').querySelectorAll('[data-use]').forEach(b => b.onclick = () => this.useBag(b.dataset.use));
+  }
+  // ---------- live car cameras on your phone ----------
+  phoneCams(on) {
+    this.camView = on && !!this.parked;
+    const el = this.$('phCams'); if (!el) return;
+    el.classList.toggle('hidden', !this.camView);
+    if (!this.camView) { this.world.beforeRender = null; return; }
+    const cvs = [...el.querySelectorAll('canvas')]; let i = 0;
+    const tick = () => {
+      if (!this.camView || this.$('phone').classList.contains('hidden') || el.closest('section').classList.contains('hidden')) { this.camView = false; el.classList.add('hidden'); this.world.beforeRender = null; this.level.boxesAt = null; return; }
+      const c = this.parked, cv = cvs[i % cvs.length]; i++;
+      try { this.world.snapshotTo(this.carCam(cv.dataset.cam, { x: c.x, y: 0, z: c.z, ry: c.ry }), cv); } catch {}
+      this.world.beforeRender = tick;
+    };
+    this.world.beforeRender = tick;
+  }
   useSpot(s) {
     const I = this.inside; if (!I) return;
     const p = I.p;
     if (s.act === 'exit') return this.goOut();
     if (s.act === 'menu') return this.enter(p);
-    if (s.act === 'tv') { this.toast(['📺 You watch a bit of telly', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)], 2400); return; }
+    if (s.act === 'stand') return this.standUp();
+    if (s.act === 'sit') return this.sitDown(s);
+    if (s.act === 'tv') { const on = I.I.fx.tv?.(); this.toast(on ? ['📺 PARTYVERSE News is on', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)] : '📺 TV off', 2200); this.sfx.click?.(); return; }
+    if (s.act === 'lights') { const on = I.I.fx.lights(); this.toast(on ? '💡 Lights on' : '🌑 Lights off', 1400); this.sfx.click?.(); return; }
+    if (s.act === 'brew') { this.brewing = true; I.I.fx.steam?.(); this.net.send({ t: 'spend', cat: 'cafe', item: 'flatwhite' }); this.toast('☕ The machine hisses…', 1600); return; }
+    if (s.act === 'pick' || s.act === 'fridge') {
+      if (s.act === 'fridge') s.open?.();
+      const cat = C.SHOP_ITEMS[I.I.shopCat] ? I.I.shopCat : (I.I.kind === 'books' ? 'books' : 'supermarket');
+      const list = C.SHOP_ITEMS[cat].filter(x => !['tow', 'tokens', 'session'].includes(x[0])); const it = list[Math.floor(Math.random() * list.length)];
+      this.basket = this.basket || []; if (this.basket.length >= 8) return this.toast('🧺 Your basket is full. Pay at the till first', 2200);
+      this.basket.push({ cat, id: it[0], name: it[1], price: it[2] }); this.paintBasket(); this.sfx.click?.();
+      return this.toast(`🧺 ${it[1]} (${it[2]} 🪙) in your basket. Pay at the till`, 2200);
+    }
+    if (s.act === 'pay') return this.payBasket();
+    if (s.act === 'arcade') { this.arcading = true; this.net.send({ t: 'spend', cat: 'arcade', item: 'tokens' }); return; }
+    if (s.act === 'cook') { this.buffs.run = Date.now() + 3 * 60e3; LS.set('pv-buffs', this.buffs); return this.toast(['🍳 Beans on toast. You run faster for 3 minutes', '🍳 A fry-up. You run faster for 3 minutes', '🍳 Pasta for one. You run faster for 3 minutes'][Math.floor(Math.random() * 3)], 2600); }
+    if (s.act === 'rest' && s.seat) { this.sitDown(s); return this.placeAction('rest', p); }
     if (s.act.startsWith('car:')) { const i = +s.act.slice(4); this.drive.setType(i); this.toast(`🚗 Your ${CARS[i].name} is waiting outside`, 2400); return; }
     this.placeAction(s.act, p);
   }

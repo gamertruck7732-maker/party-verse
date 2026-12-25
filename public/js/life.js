@@ -5,9 +5,15 @@ import * as THREE from 'three';
 import * as C from './levels/citylayout.js';
 import { CARS, carOf, setFlying, FLY_CEIL, buildCar } from './vehicle.js';
 import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
+import { setSiren } from './audio.js';
 
 const MPH = 2.237;
 const RANGE = 9000;
+// turn arrows, drawn like a maps app
+function navArrow(dir, size = 34) {
+  const P = { left: 'M15 30V17a5 5 0 0 0-5-5H6m0 0 5-5m-5 5 5 5', right: 'M9 30V17a5 5 0 0 1 5-5h4m0 0-5-5m5 5-5 5', u: 'M8 30V12a6 6 0 0 1 12 0v6m0 0-4-4m4 4 4-4', end: 'M12 3a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z', straight: 'M12 30V5m0 0-6 6m6-6 6 6' }[dir] || 'M12 30V5m0 0-6 6m6-6 6 6';
+  return `<svg viewBox="0 0 24 32" width="${size * 0.75}" height="${size}" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${dir === 'end' ? ' fill="currentColor"' : ''}><path d="${P}"${dir === 'end' ? ' fill="currentColor" stroke="none"' : ''}/>${dir === 'end' ? '<circle cx="12" cy="10" r="2.6" fill="#1a3d8f"/>' : ''}</svg>`;
+}
 const REMOTE_MPH = 25;             // top speed when you drive your car remotely               // metres on a full battery at normal speed
 const WALK = 1.9, RUN = 4.8;      // m/s
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -17,7 +23,9 @@ const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v 
 const UI = `
 <div id="lifeHud" class="life-hud">
   <div class="lf-where"><b id="lfStreet">…</b><span id="lfArea"></span><div class="lf-batt" id="lfBatt" title="Your car's battery"><i><b id="lfBattBar"></b></i><span id="lfBattTxt"></span></div></div>
-  <div class="lf-nav hidden" id="lfNav"><i id="lfArrow">⬆</i><div><b id="lfDist"></b><span id="lfStep"></span><small id="lfEta"></small></div><button id="lfNavX" aria-label="End route">✕</button></div>
+  <div class="lf-nav hidden" id="lfNav"><div class="nv-main"><i id="lfArrow">⬆</i><div><b id="lfDist"></b><span id="lfStep"></span><small id="lfEta"></small></div><button id="lfNavX" aria-label="End route">✕</button></div><div class="nv-then hidden" id="nvThen"></div><div class="nv-cam hidden" id="nvCam"></div></div>
+  <div class="nv-bar hidden" id="nvBar"><b id="nvMin"></b><span id="nvMeta"></span></div>
+  <div class="limit-sign hidden" id="limitSign" aria-label="Speed limit"><b id="limitNum">30</b></div>
   <div class="lf-job hidden" id="lfJob"></div>
   <div class="lf-tow hidden" id="lfTow"><span>🪫 <b>Out of battery.</b> Get towed to the nearest Supercharger?</span><button id="lfTowBtn" class="btn small primary">🚚 Tow me · 5 🪙</button><button id="lfTowX" class="btn small" aria-label="No thanks">✕</button></div>
   <div class="lf-prompt hidden" id="lfPrompt"><span id="lfPromptText"></span><button id="lfPromptBtn" class="btn small primary">Go in</button></div>
@@ -52,9 +60,10 @@ const UI = `
 <div id="remoteUI" class="remote-ui hidden" aria-label="Remote driving">
   <div class="rm-top"><span class="rm-live">● LIVE</span><b id="rmTitle">Remote driving</b><span id="rmInfo"></span><button class="btn" id="rmExit">Stop driving</button></div>
   <div class="rm-pad" id="rmPad" aria-label="Joystick: push up to drive, down to reverse, left and right to steer"><i id="rmKnob"></i></div>
-  <div class="rm-btns"><button class="btn" id="rmCam">📷 Chase</button><button class="btn" id="rmHorn">📯 Horn</button><button class="btn" id="rmBrake">🛑 Stop</button></div>
+  <div class="rm-btns"><button class="btn" id="rmCam">📷 Chase</button><button class="btn" id="rmMaps">🗺️ Maps</button><button class="btn" id="rmHorn">📯 Horn</button><button class="btn" id="rmBrake">🛑 Stop</button></div>
   <div class="rm-speed"><b id="rmSpeed">0</b><small>mph</small></div>
 </div>
+<div id="policeBanner" class="police-banner hidden" role="alert">🚨 Police! Pull over and stop</div><div id="camFlash" class="cam-flash"></div>
 <div id="rideChip" class="ride-chip hidden"></div><div id="basketChip" class="basket-chip hidden"></div>
 <div id="placeModal" class="modal hidden"><div class="modal-card place-card">
   <button class="close" data-close="placeModal" aria-label="Close">✕</button>
@@ -98,6 +107,7 @@ export class Life {
     $('rmExit').onclick = () => this.remoteDrive(false);
     $('rmCam').onclick = () => { const order = ['chase', 'front', 'rear']; this.remote.cam = order[(order.indexOf(this.remote.cam) + 1) % 3]; $('rmCam').textContent = `📷 ${this.remote.cam[0].toUpperCase() + this.remote.cam.slice(1)}`; };
     $('rmHorn').onclick = () => this.sfx.horn?.();
+    $('rmMaps').onclick = () => this.openPhone('maps');
     $('rmBrake').onclick = () => { if (this.remote) this.remote.hold = 0.8; };
     // the joystick: drag the knob; up drives, down reverses, sideways steers
     { const pad = $('rmPad'), knob = $('rmKnob'); let id = null;
@@ -151,7 +161,7 @@ export class Life {
   stop() {
     if (!this.on) return;
     if (this.inside) this.goOut(true);
-    if (this.summon) this.endSummon(false); this.show('summonCard', false); if (this.remote) this.remoteDrive(false);
+    if (this.summon) this.endSummon(false); this.show('summonCard', false); if (this.remote) this.remoteDrive(false); this.endPolice(); this.show('limitSign', false);
     if (this.riding) this.endRide(); for (const id of this.passengers.keys()) this.net.send({ t: 'car', k: 'out', to: id }); this.passengers.clear(); this.paintRideChip();
     this.world.extraViews = null; this.camMode = null; this.show('carCams', false); this.show('rideAsk', false);
     this.on = false; this.onFoot = false; this.parked = null; this.shift = null; this.clearRoute(true); if (this.coach) { this.coach = null; this.show('lfCoach', false); }
@@ -499,7 +509,8 @@ export class Life {
     const last = i === pts.length - 2 && f > 0.6, lane = last ? 0 : ap.lane;
     const w = steerTo(ax + (bx - ax) * f + dz * lane, az + (bz - az) * f - dx * lane);
     // the car's own top speed, braking in time for corners and the end of the trip
-    let target = TOP, toTurn = seg(bi) * (1 - bt), turnAhead = false;
+    const lawful = LS.get('pv-ap-lawful', true);
+    let target = lawful ? Math.min(TOP, C.speedLimit(c.x, c.z) / 2.237) : TOP, toTurn = seg(bi) * (1 - bt), turnAhead = false;
     for (let k = bi + 1; k < pts.length - 1; k++) {
       const a1 = [pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]], a2 = [pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]];
       const ang = Math.abs(Math.atan2(a1[0] * a2[1] - a1[1] * a2[0], a1[0] * a2[0] + a1[1] * a2[1]));
@@ -521,6 +532,19 @@ export class Life {
       const safe = room <= 0 ? 0 : Math.min(TOP, vLead + Math.sqrt(2 * 6 * room));
       if (safe < target) { target = safe; ap.waiting = safe < 0.5; }
       if (hit.kind === 'ped' && hit.s < 30) target = Math.min(target, 4 + hit.s * 0.2);
+    }
+    // traffic lights: stop at the line on red, and on amber if there's room
+    if (lawful) {
+      const here = C.inJunction(c.x, c.z), hk = here ? here[0] + ',' + here[1] : '';
+      for (const p of track) {
+        const j = C.inJunction(p.x, p.z); if (!j) continue;
+        if (j[0] + ',' + j[1] === hk) continue;
+        if (C.lightAt(j[0], j[1])) {
+          const st = C.lightState(j[0], j[1], Math.abs(p.dx) > Math.abs(p.dz) ? 'x' : 'z');
+          if (st === 'r' || (st === 'a' && p.s > c.speed * 1.3 + 4)) { const room = p.s - 2.5, safe = room <= 0 ? 0 : Math.sqrt(2 * 6 * room); if (safe < target) { target = safe; if (safe < 0.5) ap.waiting = true; } }
+        }
+        break;
+      }
     }
     // people near the edge of the road: ease off
     if (obs.some(o => o.kind === 'ped' && Math.hypot(o.x - c.x, o.z - c.z) < 14 && Math.abs((o.x - c.x) * Math.sin(c.ry) + (o.z - c.z) * Math.cos(c.ry)) > 0)) target = Math.min(target, Math.max(9, target * 0.85));
@@ -592,12 +616,13 @@ export class Life {
     if (this.onFoot) { const j = this.$('btnJump'); if (j) j.textContent = 'Jump'; } else this.drive.paintFly();
     this.paintAuto();
   }
-  pos() { return this.onFoot ? { x: this.walker.x, z: this.walker.z } : { x: this.drive.car.x, z: this.drive.car.z }; }
+  pos() { return this.onFoot && !this.remote ? { x: this.walker.x, z: this.walker.z } : { x: this.drive.car.x, z: this.drive.car.z }; }
 
   // ---------- per frame ----------
   frame(dt) {
     this.camsTick();
     if (!this.on) return;
+    this.lawTick(dt);
     if (this.world.qualityKey !== this.q) this.applyQuality();
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
     const c = this.drive.car, P = this.remote ? { x: c.x, z: c.z } : this.pos();
@@ -796,7 +821,9 @@ export class Life {
   }
   onSpent(m) {
     if (m.err && this.paying) { this.basket = this.payItems.filter((it, i) => i >= this.paid.length); this.paying = 0; this.paintBasket(); return this.toast(`${m.err}. Your basket is still full`, 3200); }
+    if (m.err && this.payingFine) { this.payingFine = false; const pts = (LS.get('pv-points', 0) || 0) + 3; LS.set('pv-points', pts); return this.toast(`🪪 You couldn't pay the fine, so you've got 3 points on your licence (${pts} in all)`, 3800); }
     if (m.err) { this.towing = false; return this.toast(m.err, 3000); }
+    if (m.fx === 'fine') { this.payingFine = false; this.onAccount?.(m); this.sfx.coin?.(); return this.toast(`🧾 Fine paid: ${m.price} 🪙`, 2400); }
     if (m.fx === 'tow') { this.onAccount?.(m); this.sfx.coin?.(); return this.towed(); }
     this.onAccount?.(m);
     const now = Date.now();
@@ -1122,7 +1149,7 @@ export class Life {
     this.show('lfNav', true);
   }
   clearRoute(quiet) {
-    this.dest = null; this.path = null; this.show('lfNav', false);
+    this.dest = null; this.path = null; this.show('lfNav', false); this.show('nvBar', false); this.show('nvThen', false); this.show('nvCam', false);
     if (this.ribbonMesh) { this.ribbonMesh.removeFromParent(); this.ribbonMesh.geometry.dispose(); this.ribbonMesh = null; }
     if (this.beacon) { this.beacon.removeFromParent(); this.beacon = null; }
     void quiet;
@@ -1147,6 +1174,7 @@ export class Life {
   // flying: no roads, just a straight line to the destination and which way to turn to face it
   guideAir(P, car) {
     const $ = this.$, d = this.dest, t = this.destPoint();
+    this.show('nvBar', false); this.show('nvThen', false); this.show('nvCam', false);
     if (!this.airNav) { this.airNav = true; this.say(`Flying direct to ${d.name}.`); }
     this.path = [[P.x, P.z], [t.x, t.z]]; this.pidx = 0;
     if (this.ribbonMesh) this.ribbonMesh.visible = false;
@@ -1177,8 +1205,12 @@ export class Life {
     const car = this.drive.car;
     if (!this.onFoot && car?.flying) return this.guideAir(P, car);
     if (this.airNav) { this.airNav = false; if (this.ribbonMesh) this.ribbonMesh.visible = true; return this.reroute(true); }   // landed: back to road directions
-    const pts = this.path;
-    // progress along the route
+    return this.guideRoad(P);
+  }
+  // road directions: next turn with its street (and A-road number), the turn after it, ETA with arrival time,
+  // speed cameras on the way, and spoken prompts staged by distance
+  guideRoad(P) {
+    const pts = this.path, foot = this.onFoot && !this.remote, c = this.drive.car;
     let best = this.pidx || 0, bd = Infinity, prog = 0;
     for (let i = Math.max(0, (this.pidx || 0) - 1); i < Math.min(pts.length - 1, (this.pidx || 0) + 6); i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
@@ -1186,47 +1218,188 @@ export class Life {
       if (d < bd) { bd = d; best = i; prog = t; }
     }
     this.pidx = best;
-    if (bd > (this.onFoot ? 18 : 30) && performance.now() - (this.rerouteAt || 0) > 2500) return this.reroute();
+    if (bd > (foot ? 18 : 30) && performance.now() - (this.rerouteAt || 0) > 2500) return this.reroute();
     const seg = (i) => Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
     let toEnd = seg(best) * (1 - prog); for (let i = best + 1; i < pts.length - 1; i++) toEnd += seg(i);
-    // next turn
-    let dist = seg(best) * (1 - prog), turn = null;
-    for (let i = best + 1; i < pts.length - 1; i++) {
+    // the next two turns
+    const turns = []; let run = seg(best) * (1 - prog);
+    for (let i = best + 1; i < pts.length - 1 && turns.length < 2; i++) {
       const a = [pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]], b = [pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]];
-      const cr = a[0] * b[1] - a[1] * b[0], dot = a[0] * b[0] + a[1] * b[1];
-      const ang = Math.atan2(cr, dot);
-      if (Math.abs(ang) > 0.5) { const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]; turn = { i, dir: Math.abs(ang) > 2.6 ? 'u' : ang > 0 ? 'right' : 'left', street: C.locate(mid[0], mid[1]).street }; break; }
-      dist += seg(i);
+      const ang = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+      if (Math.abs(ang) > 0.5) {
+        const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2], L = C.locate(mid[0], mid[1]);
+        turns.push({ i, at: run, dir: Math.abs(ang) > 2.6 ? 'u' : ang > 0 ? 'right' : 'left', slight: Math.abs(ang) < 1.1, street: L.street, ref: C.roadRef(L.ns ? 'ns' : 'ew', L.k) });
+      }
+      run += seg(i);
     }
-    const $ = this.$, arrive = toEnd < (this.onFoot ? 8 : 14);
+    const $ = this.$, arrive = toEnd < (foot ? 8 : 14);
     if (arrive) {
       const d = this.dest;
-      if (!d.job) { this.say(`You have arrived at ${d.name}.`); this.toast(`🏁 You've arrived at ${d.name}`, 2400); this.clearRoute(); }
-      else { $('lfDist').textContent = 'Here'; $('lfStep').textContent = C.JOBS[this.shift?.job]?.foot ? 'Walk to the door' : this.onFoot ? 'Walk to the door' : 'Stop here'; }
+      if (!d.job) { this.say(`You have arrived at ${d.name}.`, true); this.toast(`🏁 You've arrived at ${d.name}`, 2400); this.clearRoute(); }
+      else { $('lfDist').textContent = 'Here'; $('lfStep').textContent = C.JOBS[this.shift?.job]?.foot || foot ? 'Walk to the door' : 'Stop here'; }
       return;
     }
-    let step, arrow;
-    if (turn && dist < toEnd - 15) {
-      step = turn.dir === 'u' ? `Make a U-turn onto ${turn.street}` : `Turn ${turn.dir} onto ${turn.street}`;
-      arrow = turn.dir === 'left' ? '⬅' : turn.dir === 'right' ? '➡' : '⤵';
-      const key = turn.i + turn.dir;
-      if (dist < 230 && dist > 60 && !this.spoken.has(key + 'far')) { this.spoken.add(key + 'far'); this.say(`In ${Math.round(dist / 50) * 50} metres, ${step.charAt(0).toLowerCase() + step.slice(1)}.`); }
-      if (dist < (this.onFoot ? 12 : 30) && !this.spoken.has(key + 'now')) { this.spoken.add(key + 'now'); this.say(step + '.'); }
+    const t0 = turns[0], onto = (t) => `onto ${t.street}${t.ref && !t.street.startsWith(t.ref) ? `, the ${t.ref}` : ''}`;
+    const verb = (t) => t.dir === 'u' ? 'make a U-turn' : `turn ${t.slight ? 'slight ' : ''}${t.dir}`;
+    const spokenDist = (d) => d >= 950 ? `${(Math.round(d / 100) / 10).toString().replace(/\.0$/, '')} kilometres` : `${Math.max(50, Math.round(d / 50) * 50)} metres`;
+    let dist, html, arrow;
+    if (t0 && t0.at < toEnd - 15) {
+      dist = t0.at; arrow = t0.dir;
+      html = `${t0.dir === 'u' ? 'Make a U-turn' : `Turn ${t0.slight ? 'slight ' : ''}${t0.dir}`} onto <b>${esc(t0.street)}</b>${t0.ref && !t0.street.startsWith(t0.ref) ? ` <em class="aref">${t0.ref}</em>` : ''}`;
+      // voice: early warning, a reminder, then "now" (with "then…" when the next turn comes straight after)
+      const sp = foot ? 1.5 : Math.max(8, c.speed), key = `${t0.i}${t0.dir}`, t1 = turns[1], soon = t1 && t1.at - t0.at < 140;
+      const far = foot ? 120 : sp > 15 ? 600 : 350, mid = foot ? 40 : Math.max(120, sp * 7), now = foot ? 12 : Math.max(28, sp * 2.4);
+      if (dist < far && dist > mid + 40 && !this.spoken.has(key + 'f')) { this.spoken.add(key + 'f'); this.say(`In ${spokenDist(dist)}, ${verb(t0)} ${onto(t0)}.`); }
+      else if (dist < mid && dist > now + 15 && !this.spoken.has(key + 'm')) { this.spoken.add(key + 'm'); this.spoken.add(key + 'f'); this.say(`In ${spokenDist(dist)}, ${verb(t0)}${soon ? `, then ${verb(t1)}` : ''}.`); }
+      else if (dist < now && !this.spoken.has(key + 'n')) { this.spoken.add(key + 'n'); this.spoken.add(key + 'm'); this.say(`${verb(t0).replace(/^./, m => m.toUpperCase())} ${dist < 15 ? 'now' : onto(t0)}${soon ? `. Then ${verb(t1)}` : ''}.`, true); }
     } else {
       const [lx, lz] = pts[pts.length - 2], [tx, tz] = pts[pts.length - 1], d = this.dest;
       const cr = (tx - lx) * (d.z - tz) - (tz - lz) * (d.x - tx);
-      step = `${d.name}${Math.abs(cr) > 2 ? ` on your ${cr > 0 ? 'right' : 'left'}` : ''}`; arrow = '⬆'; dist = toEnd;
-      if (dist < 120 && !this.spoken.has('end')) { this.spoken.add('end'); this.say(`Your destination is ahead${Math.abs(cr) > 2 ? `, on the ${cr > 0 ? 'right' : 'left'}` : ''}.`); }
+      dist = toEnd; arrow = 'end';
+      html = `<b>${esc(d.name)}</b>${Math.abs(cr) > 2 ? ` on your ${cr > 0 ? 'right' : 'left'}` : ''}`;
+      if (dist < (foot ? 60 : 160) && !this.spoken.has('end')) { this.spoken.add('end'); this.say(`Your destination is ahead${Math.abs(cr) > 2 ? `, on the ${cr > 0 ? 'right' : 'left'}` : ''}.`); }
     }
-    const sp = this.onFoot ? 1.6 : 12;
-    $('lfArrow').textContent = arrow; $('lfDist').textContent = fmtDist(dist); $('lfStep').textContent = step;
-    $('lfEta').textContent = `${fmtDist(toEnd)} · ${Math.max(1, Math.round(toEnd / sp / 60))} min ${this.onFoot ? 'walk' : 'drive'} to ${this.dest.name}`;
+    $('lfArrow').innerHTML = navArrow(arrow); $('lfDist').textContent = fmtDist(dist); $('lfStep').innerHTML = html; $('lfEta').textContent = '';
+    // the turn after
+    const t1 = turns[1], showThen = t0 && t1 && t1.at - t0.at < 320 && t0.at < toEnd - 15;
+    $('nvThen').innerHTML = showThen ? `Then ${navArrow(t1.dir, 16)} <span>${t1.dir === 'u' ? 'U-turn' : t1.dir}</span>` : ''; this.show('nvThen', !!showThen);
+    // ETA, arrival time and traffic: worked out once a second
+    const now = performance.now();
+    if (!this.etaAt || now - this.etaAt > 1000) {
+      this.etaAt = now;
+      let secs = 0, lights = 0, jam = 0;
+      for (let i = best; i < pts.length - 1; i++) {
+        const L = i === best ? seg(i) * (1 - prog) : seg(i), mx = (pts[i][0] + pts[i + 1][0]) / 2, mz = (pts[i][1] + pts[i + 1][1]) / 2;
+        secs += foot ? L / 1.5 : L / (C.speedLimit(mx, mz) / 2.237 * 0.82);
+        if (!foot && i > best) { const j = C.inJunction(pts[i][0], pts[i][1]); if (j && C.lightAt(j[0], j[1])) lights++; }
+      }
+      if (!foot) { for (const v of this.level.traffic) if (v.active) for (let i = best; i < Math.min(pts.length - 1, best + 8); i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((v.x - ax) * dx + (v.z - az) * dz) / L2)); if (Math.hypot(ax + dx * u - v.x, az + dz * u - v.z) < 9) { jam++; break; } } secs += lights * 8 + jam * 6; }
+      const base = Math.max(1, toEnd / (foot ? 1.5 : 13)), level = foot ? 0 : (secs - base) / base;
+      const arr = new Date(Date.now() + secs * 1000), hhmm = `${String(arr.getHours()).padStart(2, '0')}:${String(arr.getMinutes()).padStart(2, '0')}`;
+      const min = Math.max(1, Math.round(secs / 60));
+      $('nvMin').textContent = `${min} min`; $('nvMin').className = foot || level < 0.35 ? 'ok' : level < 0.8 ? 'slow' : 'jam';
+      $('nvMeta').textContent = `${fmtDist(toEnd)} · ${hhmm}${foot ? ' · walking' : lights ? ` · ${lights} traffic light${lights > 1 ? 's' : ''}` : ''}${!foot && jam > 1 ? ' · busy' : ''}`;
+      this.show('nvBar', true);
+    }
+    // speed cameras on the way
+    if (!foot) {
+      const cam = C.camsNear(P.x, P.z, 420).map(k => ({ k, d: Math.hypot(k.x - P.x, k.z - P.z), along: (k.x - P.x) * Math.sin(c.ry) + (k.z - P.z) * Math.cos(c.ry) })).filter(o => o.along > 0 && Math.abs(o.k.axis === 'ns' ? o.k.x - P.x : o.k.z - P.z) < 14).sort((a, b) => a.d - b.d)[0];
+      $('nvCam').textContent = cam ? `📸 Speed camera in ${fmtDist(cam.d)} · ${cam.k.limit} limit` : ''; this.show('nvCam', !!cam);
+      if (cam && cam.d < 380 && !this.spoken.has('cam' + cam.k.x + cam.k.z)) { this.spoken.add('cam' + cam.k.x + cam.k.z); this.say(`Speed camera ahead. The limit is ${cam.k.limit}.`); }
+    } else this.show('nvCam', false);
     this.beacon && (this.beacon.material.opacity = 0.16 + Math.sin(performance.now() / 300) * 0.06);
   }
-  say(text) {
+  // a clear British voice, queued rather than cut off (except for "now" prompts)
+  say(text, urgent) {
     if (!this.voice || !('speechSynthesis' in window)) return;
-    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 1.03; const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB'); if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+    try {
+      const vs = speechSynthesis.getVoices();
+      if (!this.voicePick || !vs.includes(this.voicePick)) {
+        const pref = ['Google UK English Female', 'Microsoft Sonia', 'Microsoft Libby', 'Serena', 'Kate', 'Martha', 'Google UK English Male', 'Microsoft Ryan', 'Daniel', 'Arthur'];
+        this.voicePick = pref.map(n => vs.find(v => v.name.includes(n))).find(Boolean) || vs.find(v => v.lang === 'en-GB') || vs.find(v => v.lang?.startsWith('en')) || null;
+      }
+      if (text === this.lastSaid && performance.now() - (this.lastSaidAt || 0) < 4000) return;
+      this.lastSaid = text; this.lastSaidAt = performance.now();
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 1.0; u.pitch = 1; if (this.voicePick) u.voice = this.voicePick;
+      if (urgent || speechSynthesis.pending) speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch {}
   }
+
+  // ---------- the rules of the road: limits, speed cameras, red lights, and the police ----------
+  lawTick(dt) {
+    const c = this.drive.car, driving = this.on && (!this.onFoot || this.remote) && !this.riding;
+    const $ = this.$;
+    if (!driving || c.flying) { this.show('limitSign', false); $('speedo')?.classList.remove('over'); this.policeTick(dt, null); return; }
+    const limit = C.speedLimit(c.x, c.z), mph = c.speed * 2.237;
+    $('limitNum').textContent = limit; this.show('limitSign', true);
+    const over = mph > limit + 4; $('speedo')?.classList.toggle('over', over);
+    this.overT = over ? (this.overT || 0) + dt : 0;
+    if (this.overT > 3 && performance.now() - (this.overSaidAt || 0) > 25000) { this.overSaidAt = performance.now(); this.say(`You're over the speed limit. It's ${limit} here.`); }
+    // speed cameras: flash when you pass one too fast
+    for (const k of C.camsNear(c.x, c.z, 14)) {
+      const onRoad = Math.abs(k.axis === 'ns' ? k.x - c.x : k.z - c.z) < C.AVE / 2 + 1, passing = Math.abs(k.axis === 'ns' ? k.z - c.z : k.x - c.x) < 5;
+      const id = k.x + ',' + k.z;
+      if (onRoad && passing && (this.camSeen?.get(id) || 0) < performance.now() - 30000) {
+        (this.camSeen = this.camSeen || new Map()).set(id, performance.now());
+        if (mph > k.limit + 3) this.offence('speeding', `Speed camera: ${Math.round(mph)} mph in a ${k.limit}`);
+      }
+    }
+    // red lights: entering a junction against a red
+    const j = C.inJunction(c.x, c.z), key = j ? j[0] + ',' + j[1] : null;
+    if (key && key !== this.lastJn && c.speed > 3 && C.lightAt(j[0], j[1])) {
+      const axis = Math.abs(c.vx) > Math.abs(c.vz) ? 'x' : 'z';
+      if (C.lightState(j[0], j[1], axis) === 'r') this.offence('redlight', 'You went through a red light');
+    }
+    this.lastJn = key;
+    this.policeTick(dt, c);
+  }
+  offence(kind, text) {
+    const f = this.$('camFlash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); this.sfx.click?.();
+    this.toast(`📸 ${text}`, 3200);
+    if (this.police) { this.police.kinds.add(kind); return; }
+    setTimeout(() => { if (!this.police && this.on) this.spawnPolice(kind); }, 1400);
+  }
+  spawnPolice(kind) {
+    const c = this.drive.car, fx = Math.sin(c.ry), fz = Math.cos(c.ry);
+    // appear on the road behind you
+    let sx = c.x - fx * 160, sz = c.z - fz * 160;
+    const k = C.nearestRoad(sx), m = C.nearestRoad(sz);
+    if (Math.abs(sx - C.roadAt(k)) < Math.abs(sz - C.roadAt(m))) sx = C.roadAt(k); else sz = C.roadAt(m);
+    const mesh = buildCar(1, '#f5f7fa');
+    const bar = new THREE.Group(), blue = new THREE.MeshBasicMaterial({ color: 0x1e5bff, toneMapped: false }), red = new THREE.MeshBasicMaterial({ color: 0x1e5bff, toneMapped: false });
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.32), blue), b2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.32), red);
+    b1.position.set(-0.32, 0, 0); b2.position.set(0.32, 0, 0); bar.add(b1, b2); bar.position.set(0, 1.62, -0.1); mesh.add(bar);
+    // Battenburg sides: blue and yellow squares
+    for (const s of [-1, 1]) for (let q = 0; q < 6; q++) { const sq = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.26, 0.5), new THREE.MeshStandardMaterial({ color: q % 2 ? 0x1e4bb8 : 0xf2d21b, roughness: 0.4 })); sq.position.set(s * 0.93, 0.72, -1.3 + q * 0.5); mesh.add(sq); }
+    mesh.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.level.add(mesh);
+    this.police = { mesh, b1, b2, blue, red, x: sx, z: sz, ry: c.ry, speed: 0, path: null, re: 0, t: 0, stopT: 0, kinds: new Set([kind]), far: 0 };
+    this.show('policeBanner', true);
+    this.say('Police. Pull over safely and stop.', true);
+  }
+  policeTick(dt, c) {
+    const P = this.police; if (!P) return;
+    P.t += dt;
+    const car = this.drive.car, d = Math.hypot(car.x - P.x, car.z - P.z);
+    // flashing lights and the siren
+    const ph = Math.floor(P.t * 6) % 2; P.blue.color.setHex(ph ? 0x1e5bff : 0x0a1840); P.red.color.setHex(ph ? 0x0a1840 : 0x1e5bff);
+    setSiren(P.done ? 0 : Math.max(0, 1 - d / 400));
+    if (P.done) { P.doneT -= dt; if (P.doneT <= 0) this.endPolice(); return; }
+    // drive towards you along the roads
+    P.re -= dt;
+    if (P.re <= 0 || !P.path) { P.re = 1.2; P.path = this.summonPath({ x: P.x, z: P.z }, { x: car.x, z: car.z }); P.pi = 1; }
+    const want = d < 14 ? Math.min(car.speed, 4) : d < 40 ? Math.max(car.speed, 8) : Math.min(46, 14 + d * 0.12);
+    P.speed += Math.max(-14 * dt, Math.min(9 * dt, want - P.speed));
+    let move = P.speed * dt;
+    while (move > 0 && P.path && P.pi < P.path.length) {
+      const [tx, tz] = P.path[P.pi], dx = tx - P.x, dz = tz - P.z, L = Math.hypot(dx, dz);
+      if (L <= move) { P.x = tx; P.z = tz; P.pi++; move -= L; } else { P.x += dx / L * move; P.z += dz / L * move; move = 0; }
+      if (L > 0.3) { let a = Math.atan2(dx, dz) - P.ry; a = ((a % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; P.ry += a * Math.min(1, dt * 6); }
+    }
+    if (d < 9) { const ax = P.x - car.x, az = P.z - car.z, L = Math.hypot(ax, az) || 1; P.x = car.x + ax / L * 9; P.z = car.z + az / L * 9; }   // never closer than a car's length
+    P.mesh.position.set(P.x, 0, P.z); P.mesh.rotation.y = P.ry;
+    // pulled over: stopped near the police (or got out)
+    const stopped = (this.onFoot && !this.remote) || (car.speed < 1 && d < 40);
+    P.stopT = stopped ? P.stopT + dt : 0;
+    if (P.stopT > 2.2) return this.ticket(false);
+    // got away: far for a while, or a long chase. The fine is posted to you
+    P.far = d > 650 || car.flying ? P.far + dt : 0;
+    if (P.far > 10 || P.t > 150) return this.ticket(true);
+  }
+  ticket(posted) {
+    const P = this.police; if (!P || P.done) return;
+    const chased = P.t > 25;                  // didn't stop straight away
+    const item = chased || posted ? 'chase' : P.kinds.has('speeding') ? 'speeding' : 'redlight';
+    const fine = C.SHOP_ITEMS.fines.find(f => f[0] === item);
+    P.done = true; P.doneT = 4;
+    this.show('policeBanner', false);
+    this.payingFine = true; this.net.send({ t: 'spend', cat: 'fines', item });
+    const what = [...P.kinds].map(k => k === 'speeding' ? 'speeding' : 'going through a red light').join(' and ');
+    if (posted) { this.toast(`👮 The police lost you, but they know your number plate. A ${fine[2]} 🪙 fine for ${what} has been posted to you`, 4200); this.say('The police have posted you a fine.'); }
+    else { this.toast(`👮 "You were stopped for ${what}. That's a ${fine[2]} coin fine${item === 'chase' ? ', and more for not stopping straight away' : ''}. Drive safely!"`, 4600); this.say(`You were stopped for ${what}. That's a ${fine[2]} coin fine. Drive safely.`); }
+  }
+  endPolice() { const P = this.police; if (!P) return; P.mesh.removeFromParent(); this.police = null; setSiren(0); this.show('policeBanner', false); }
 
   // ---------- minimap: the streets around you, your route and stops ----------
   drawMini(x, cv, players) {
@@ -1576,6 +1749,7 @@ export class Life {
       : `<p class="hint">Nobody's in your car. Friends can walk up to it while you're in it and get in.</p>`);
     if (!live) html += `<p class="hint">Park and walk away, and you can watch your car's cameras live from here.</p>`;
     if (this.parked && this.onFoot && !this.riding) html += `<h3 class="ph-h">Send it somewhere</h3><div class="pl-acts"><button class="btn" data-x="sendhome">🏠 Send it home</button><button class="btn" data-x="sendcharge">⚡ Send it to charge</button><button class="btn" data-x="summon">📲 Bring it to me</button><button class="btn primary" data-x="remote">🎮 Drive it remotely</button></div><p class="hint">Or search for any place in 📱 Maps and tap 🚗 Send car.</p>`;
+    html += `<h3 class="ph-h">Self-driving</h3>${tog('pv-ap-lawful', true, '🚦 Keep to the speed limits and stop at red lights', 'Switch off to drive flat out (the police may fine you)')}`;
     html += `<h3 class="ph-h">Cameras</h3>${tog('pv-cams', false, '📹 Show all four cameras', 'Front, rear and both sides, live while you drive')}${tog('pv-rearcam', true, '🔙 Rear camera when reversing', 'Comes on by itself when you back up')}`;
     html += `<h3 class="ph-h">Sentry Mode</h3>${tog('pv-sentry', true, '🛡️ Sentry Mode', 'Your parked car watches while you\u2019re away, and records a still if anyone gets close')}`;
     html += this.sentry.length ? `<ul class="sentry-list">${this.sentry.map(e => `<li>${e.img ? `<img src="${e.img}" alt="${esc(e.cam)} camera still">` : '<i class="sentry-pending">📹</i>'}<div><b>${esc(e.text)}</b><small>${e.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${e.cam} camera</small></div></li>`).join('')}</ul><button class="btn" data-x="clear">Clear recordings</button>` : `<p class="hint">No recordings yet. Sentry Mode starts when you park and walk away.</p>`;

@@ -99,3 +99,18 @@ export const sfx = {
   tick: () => tone({ f: 1400, d: 0.04, type: 'square', v: 0.08 }),
   emote: () => tone({ f: 660, f2: 990, d: 0.12, type: 'triangle', v: 0.15 }),
 };
+
+// a British two-tone police siren ("nee-naw"): a tone switched between ~770 and ~960 Hz by a slow square wave.
+// vol 0 switches it off.
+let siren = null;
+export function setSiren(vol) {
+  if (!ctx) return;
+  if (!siren && vol > 0) {
+    const o = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = 'triangle'; o.frequency.value = 865; lfo.type = 'square'; lfo.frequency.value = 1.1; depth.gain.value = 95;
+    lfo.connect(depth); depth.connect(o.frequency); f.type = 'lowpass'; f.frequency.value = 2400;
+    o.connect(f); f.connect(g); g.connect(master); g.gain.value = 0; o.start(); lfo.start();
+    siren = { o, lfo, g };
+  }
+  if (siren) siren.g.gain.setTargetAtTime(Math.max(0, Math.min(0.12, vol * 0.12)), ctx.currentTime, 0.15);
+}

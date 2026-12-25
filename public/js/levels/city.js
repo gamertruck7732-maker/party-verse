@@ -118,6 +118,7 @@ function materials() {
     white: plain('#ecedee', { roughness: 0.45, metalness: 0.1 }), red: plain('#c8102e', { roughness: 0.4, metalness: 0.1 }),
     redGlow: plain('#ff3344', { emissive: '#ff1f33', emissiveIntensity: 1.4 }), amber: plain('#ffb020', { emissive: '#ff9a00', emissiveIntensity: 1.2 }),
     solar: plain('#1a2740', { roughness: 0.15, metalness: 0.7 }),
+    camYellow: plain('#f2c12e', { roughness: 0.45, metalness: 0.1 }), signalBox: plain('#15171a', { roughness: 0.5, metalness: 0.3 }),
     carBody: plain('#ffffff', { roughness: 0.3, metalness: 0.55, envMapIntensity: 1.2 }), carGlass: plain('#151b22', { roughness: 0.08, metalness: 0.5 }), tyre: plain('#141414', { roughness: 0.9 }),
     wood: plain('#8a6440', { roughness: 0.85 }), bronze: plain('#5a4a35', { roughness: 0.4, metalness: 0.8 }),
     lead: plain('#7d858c', { roughness: 0.5, metalness: 0.6 }), gold: plain('#c9a548', { roughness: 0.3, metalness: 1, emissive: '#3a2a00', emissiveIntensity: 0.3 }),
@@ -287,6 +288,43 @@ function buildChunk(ci, cj, home) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.36, 0.06), new THREE.MeshStandardMaterial({ map: roundelTex(s.name), roughness: 0.4, emissive: '#ffffff', emissiveMap: roundelTex(s.name), emissiveIntensity: 0.2 }));
     rg.add(ring, disc, bar); rg.rotation.y = Math.PI / 4; group.add(rg);
   }
+  // ---- traffic lights: poles and housings merged with the street, lamps as one recoloured mesh ----
+  const signals = [], lampPos = [], lampCol = [];
+  const lampBox = new THREE.BoxGeometry(0.3, 0.3, 0.14).toNonIndexed();
+  for (let k = i0; k <= kEnd; k++) for (let m = j0; m <= mEnd; m++) {
+    if (!C.lightAt(k, m) || !(C.hSeg(m, k) || C.hSeg(m, k - 1)) || !(C.vSeg(k, m) || C.vSeg(k, m - 1))) continue;
+    const x = C.roadAt(k), z = C.roadAt(m), hw = C.roadW(k) / 2 + 0.9, hd = C.roadW(m) / 2 + 0.9;
+    // one pole on the left of each approach (traffic keeps left), its lamps facing the oncoming cars
+    const heads = [[x + hw, z - hd, 0, -1, 'z'], [x - hw, z + hd, 0, 1, 'z'], [x - hw, z - hd, -1, 0, 'x'], [x + hw, z + hd, 1, 0, 'x']];
+    const sig = { k, m, ranges: [] };
+    for (const [px, pz, fx, fz, axis] of heads) {
+      B.get('metal').geo(CYL6, mat(px, SLAB + 1.7, pz, 0.1, 3.4, 0.1));
+      B.box('signalBox', px, SLAB + 2.35, pz, fx ? 0.34 : 0.5, 1.35, fx ? 0.5 : 0.34, WHITE, 1);
+      ['r', 'a', 'g'].forEach((col, n) => {
+        const start = lampPos.length / 3, g = lampBox.clone();
+        if (fx) g.rotateY(Math.PI / 2);
+        g.translate(px + fx * 0.2, SLAB + 3.4 - n * 0.42, pz + fz * 0.2);
+        const a = g.attributes.position.array; for (let q = 0; q < a.length; q++) lampPos.push(a[q]);
+        for (let q = 0; q < a.length / 3; q++) lampCol.push(0.1, 0.1, 0.1);
+        sig.ranges.push({ start, count: a.length / 3, axis, col });
+      });
+    }
+    signals.push(sig);
+  }
+  let lampMesh = null;
+  if (lampPos.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lampPos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(lampCol, 3));
+    lampMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    lampMesh.matrixAutoUpdate = false; group.add(lampMesh);
+  }
+  // ---- speed cameras: a yellow box on a grey pole, at the side of the A-road ----
+  for (const sc of C.SPEED_CAMS) {
+    if (sc.px < X0 - 2 || sc.px > X1 + 2 || sc.pz < Z0 - 2 || sc.pz > Z1 + 2) continue;
+    B.get('steel').geo(CYL6, mat(sc.px, SLAB + 1.6, sc.pz, 0.11, 3.2, 0.11));
+    B.box('camYellow', sc.px, SLAB + 2.75, sc.pz, sc.axis === 'ns' ? 0.55 : 0.7, 0.6, sc.axis === 'ns' ? 0.7 : 0.55, WHITE, 1);
+    B.box('metal', sc.px, SLAB + 2.92, sc.pz, sc.axis === 'ns' ? 0.75 : 0.32, 0.26, sc.axis === 'ns' ? 0.32 : 0.75, WHITE, 1);
+    boxes.push({ x: sc.px, z: sc.pz, hx: 0.25, hz: 0.25, top: 3.4 });
+  }
   // turn buckets into meshes
   for (const [name, bk] of B.b) {
     if (bk.empty || !M[name]) continue;
@@ -295,7 +333,7 @@ function buildChunk(ci, cj, home) {
     mesh.matrixAutoUpdate = false; mesh.updateMatrix();
     group.add(mesh);
   }
-  return { group, boxes, ci, cj, cx: (X0 + X1) / 2, cz: (Z0 + Z1) / 2 };
+  return { group, boxes, ci, cj, cx: (X0 + X1) / 2, cz: (Z0 + Z1) / 2, signals, lampMesh };
 }
 
 // road paint: London side streets have a dashed centre line and double yellow lines at the kerb;
@@ -866,11 +904,28 @@ export class CityDrive extends Level {
     const E = [P[0] - d[0] * rIn + L1[0], P[1] - d[1] * rIn + L1[1]], X = [P[0] + out[0] * rOut + L2[0], P[1] + out[1] * rOut + L2[1]];
     const straight = out[0] === d[0] && out[1] === d[1];
     const Qc = straight ? [(E[0] + X[0]) / 2, (E[1] + X[1]) / 2] : (out[0] === -d[0] && out[1] === -d[1]) ? [P[0] + d[0] * 3, P[1] + d[1] * 3] : [P[0] + L1[0] + L2[0], P[1] + L1[1] + L2[1]];
+    if (C.lightAt(nk, nm)) E.light = { k: nk, m: nm, axis: d[0] !== 0 ? 'x' : 'z' };
     v.wp.push(E);
     for (let s = 1; s <= 6; s++) { const t = s / 6, a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c2 = t * t; v.wp.push([a * E[0] + b * Qc[0] + c2 * X[0], a * E[1] + b * Qc[1] + c2 * X[1]]); }
     v.node = [nk, nm]; v.dir = out;
   }
+  // traffic lights: recolour the lamps of nearby junctions a few times a second
+  stepSignals(x, z) {
+    const t = Date.now() / 1000;
+    if (this.sigT && t - this.sigT < 0.25) return; this.sigT = t;
+    const ON = { r: [1, 0.12, 0.1], a: [1, 0.62, 0.05], g: [0.15, 1, 0.45] };
+    for (const ch of this.chunks.values()) {
+      if (!ch.lampMesh || Math.abs(ch.cx - x) > 320 || Math.abs(ch.cz - z) > 320) continue;
+      const col = ch.lampMesh.geometry.attributes.color, a = col.array;
+      for (const sg of ch.signals) {
+        const st = { x: C.lightState(sg.k, sg.m, 'x', t), z: C.lightState(sg.k, sg.m, 'z', t) };
+        for (const r of sg.ranges) { const on = st[r.axis] === r.col, c = on ? ON[r.col] : [0.09, 0.09, 0.09]; for (let q = 0; q < r.count; q++) { a[(r.start + q) * 3] = c[0]; a[(r.start + q) * 3 + 1] = c[1]; a[(r.start + q) * 3 + 2] = c[2]; } }
+      }
+      col.needsUpdate = true;
+    }
+  }
   stepTraffic(dt) {
+    this.stepSignals(this.focus.x, this.focus.z);
     const fx = this.focus.x, fz = this.focus.z, pl = this.player;
     const live = Math.round(this.traffic.length * (this.trafficFrac ?? 1));
     this.traffic.forEach((v, n) => {
@@ -883,6 +938,9 @@ export class CityDrive extends Level {
       const ahead = (x, z, r) => { const dx = x - v.x, dz = z - v.z, along = dx * fwx + dz * fwz, side = Math.abs(dx * fwz - dz * fwx); return along > 0 && along < r && side < 2.6; };
       if (ahead(pl.x, pl.z, v.kind === 'bus' ? 13 : 10)) block = true;
       if (!block) for (const o of this.traffic) if (o !== v && o.active && ahead(o.x, o.z, v.kind === 'bus' ? 14 : 9)) { block = true; break; }
+      // red (or amber, when there's room to stop) at the next traffic light: wait at the line
+      const lw = v.wp[0]?.light ? v.wp[0] : v.wp[1]?.light ? v.wp[1] : null;
+      if (!block && lw) { const st = C.lightState(lw.light.k, lw.light.m, lw.light.axis), dl = Math.hypot(lw[0] - v.x, lw[1] - v.z); if ((st === 'r' || (st === 'a' && dl > 7)) && dl < 4 + v.speed * 1.1) block = true; }
       const target = block ? 0 : v.cruise;
       v.speed += Math.max(-9 * dt, Math.min(3 * dt, target - v.speed));
       let move = v.speed * dt;

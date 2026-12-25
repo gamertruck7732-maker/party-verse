@@ -262,7 +262,59 @@ const CAT_W = [['cafe', 14], ['bakery', 7], ['supermarket', 10], ['pizza', 6], [
 const CAT_SUM = CAT_W.reduce((a, [, w]) => a + w, 0);
 const pickCat = (r) => { let t = r * CAT_SUM; for (const [c, w] of CAT_W) { if ((t -= w) < 0) return c; } return 'cafe'; };
 // what you can buy, server-checked prices (coins). Effects are applied by the client.
+// ---------- roads and the rules of the road ----------
+// the avenues are A-roads (the ring roads too); everything else is a 30 limit
+const NS_A = ['A5', 'A41', 'A1', 'A10', 'A11', 'A3', 'A23', 'A24', 'A21', 'A20', 'A2', 'A13', 'A12', 'A102'];
+const EW_A = ['A40', 'A4', 'A501', 'A315', 'A302', 'A3220', 'A202', 'A205', 'A13', 'A11', 'A503', 'A406', 'A118', 'A206'];
+export function roadRef(axis, k) {
+  if (k <= 0 || k >= N) return axis === 'ns' ? 'A312' : 'A406';
+  if (!isAve(k)) return null;
+  return (axis === 'ns' ? NS_A : EW_A)[(k / 8) % 14];
+}
+// speed limit in mph where you are: 40 on A-roads, 50 on the ring roads, 20 beside parks, otherwise 30
+export function speedLimit(x, z) {
+  const ri = nearestRoad(x), rj = nearestRoad(z), dx = Math.abs(x - roadAt(ri)), dz = Math.abs(z - roadAt(rj));
+  const ns = dx - roadW(ri) / 2 < dz - roadW(rj) / 2, k = ns ? ri : rj;
+  if (k <= 0 || k >= N) return 50;
+  if (isAve(k)) return 40;
+  // the side streets beside a park are 20s
+  const i = Math.max(0, Math.min(N - 1, cellOf(x))), j = Math.max(0, Math.min(N - 1, cellOf(z)));
+  if (kindAt(i, j) === K.PARK || (ns ? (kindAt(Math.max(0, ri - 1), j) === K.PARK || kindAt(Math.min(N - 1, ri), j) === K.PARK) : (kindAt(i, Math.max(0, rj - 1)) === K.PARK || kindAt(i, Math.min(N - 1, rj)) === K.PARK))) return 20;
+  return 30;
+}
+// traffic lights stand at about half the junctions on the A-roads. They run on real time, so every player
+// sees the same light: 'x' is traffic moving east-west, 'z' north-south.
+export function lightAt(k, m) {
+  if (k <= 0 || m <= 0 || k >= N || m >= N) return false;
+  if (!isAve(k) && !isAve(m)) return false;
+  return isAve(k) && isAve(m) ? true : hash(k, m, 55) < 0.45;
+}
+export const LIGHT_CYCLE = 26;
+export function lightState(k, m, axis, t = Date.now() / 1000) {
+  const ph = ((t + hash(k, m, 56) * LIGHT_CYCLE) % LIGHT_CYCLE + LIGHT_CYCLE) % LIGHT_CYCLE;
+  // east-west: green 0–10, amber 10–12, red 12–26. north-south: red 0–13, green 13–23, amber 23–25, red 25–26
+  if (axis === 'x') return ph < 10 ? 'g' : ph < 12 ? 'a' : 'r';
+  return ph < 13 ? 'r' : ph < 23 ? 'g' : ph < 25 ? 'a' : 'r';
+}
+export function inJunction(x, z) {
+  const k = nearestRoad(x), m = nearestRoad(z);
+  return Math.abs(x - roadAt(k)) < roadW(k) / 2 && Math.abs(z - roadAt(m)) < roadW(m) / 2 ? [k, m] : null;
+}
+// speed cameras: yellow poles on the A-roads, midway between junctions
+export const SPEED_CAMS = (() => {
+  const out = [];
+  for (let k = 8; k < N; k += 8) for (let m = 1; m < N - 1; m++) {
+    // on N-S avenue k, between E-W roads m and m+1
+    if (hash(k, m, 71) < 0.12) { const z = (roadAt(m) + roadAt(m + 1)) / 2; if (!isWater(Math.max(0, Math.min(N - 1, cellOf(roadAt(k) - 1))), Math.max(0, Math.min(N - 1, cellOf(z))))) out.push({ x: roadAt(k), z, axis: 'ns', k, limit: 40, px: roadAt(k) + AVE / 2 + 1.2, pz: z }); }
+    if (hash(m, k, 72) < 0.12) { const x = (roadAt(m) + roadAt(m + 1)) / 2; if (!isWater(Math.max(0, Math.min(N - 1, cellOf(x))), Math.max(0, Math.min(N - 1, cellOf(roadAt(k) - 1))))) out.push({ x, z: roadAt(k), axis: 'ew', k, limit: 40, px: x, pz: roadAt(k) - AVE / 2 - 1.2 }); }
+  }
+  return out;
+})();
+export function camsNear(x, z, r) { return SPEED_CAMS.filter(c => Math.abs(c.x - x) < r && Math.abs(c.z - z) < r); }
+
 export const SHOP_ITEMS = {
+  // fines: what the police charge (the server takes the coins)
+  fines: [['speeding', 'Speeding fine', 20, 'fine'], ['redlight', 'Red light fine', 20, 'fine'], ['chase', 'Fine for not stopping', 40, 'fine']],
   cafe: [['flatwhite', 'Flat white', 6, 'run'], ['croissant', 'Almond croissant', 5, 'run'], ['hotchoc', 'Hot chocolate', 5, 'run']],
   bakery: [['sausageroll', 'Sausage roll', 4, 'run'], ['doughnut', 'Jam doughnut', 3, 'run'], ['loaf', 'Sourdough loaf', 6, null]],
   supermarket: [['meal', 'Meal deal', 8, 'run'], ['snacks', 'Snacks for the car', 5, null], ['flowers', 'Bunch of flowers', 10, null]],

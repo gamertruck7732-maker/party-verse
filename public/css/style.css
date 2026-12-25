@@ -934,7 +934,7 @@ body.touch .car-cams.rear-only { grid-template-columns: 240px; bottom: calc(190p
 .ph-cams figure::after { content: "● LIVE"; position: absolute; right: 6px; top: 5px; color: #ff4d4d; font: 800 10px var(--font); }
 #phone .ph-tabs { flex-wrap: wrap; }
 /* your car on its way */
-.summon-card { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(94vw, 420px); padding: 12px; border-radius: 16px; background: rgba(14, 17, 24, .9); color: #fff; border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 16px 44px rgba(0, 0, 0, .42); backdrop-filter: blur(8px); }
+.summon-card { position: fixed; top: 132px; left: 50%; transform: translateX(-50%); z-index: 30; width: min(94vw, 420px); padding: 12px; border-radius: 16px; background: rgba(14, 17, 24, .9); color: #fff; border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 16px 44px rgba(0, 0, 0, .42); backdrop-filter: blur(8px); }
 .sm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
 .sm-head b { display: block; font-size: 16px; }
 .sm-head span { display: block; font-size: 13px; opacity: .8; margin-top: 2px; }

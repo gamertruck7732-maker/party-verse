@@ -449,7 +449,7 @@ class Room {
   broadcastStates() {
     if (this.players.size === 0) return;
     const list = [];
-    for (const p of this.players.values()) if (p.state) list.push(p.car ? [p.id, ...p.state, p.car] : [p.id, ...p.state]);
+    for (const p of this.players.values()) if (p.state) list.push(p.car || p.home ? [p.id, ...p.state, p.car || 0, p.home || 0] : [p.id, ...p.state]);
     if (list.length) this.broadcast({ t: 's', l: list, n: now() });
   }
 }
@@ -591,6 +591,8 @@ wss.on('connection', (ws) => {
           p.state = [...m.p.slice(0, 3).map(Number), Number(m.r) || 0, m.a | 0];
           // City Drive: your car, when you're out of it (parked, sent somewhere, summoned or driven remotely)
           p.car = Array.isArray(m.c) && m.c.length === 5 && m.c.every(Number.isFinite) ? m.c.map(Number) : null;
+          // and which house is your home (so friends can knock on your door)
+          p.home = typeof m.hm === 'string' && /^h\d+\.\d+\.\d\.\d+$/.test(m.hm) ? m.hm : null;
         }
         if (Array.isArray(m.b)) for (const b of m.b) {
           if (owns(b[0]) && b[0] !== p.id) {
@@ -784,7 +786,7 @@ wss.on('connection', (ws) => {
       // getting in each other's cars: ask / ok / no / leave / out (driver got out) / kick. Only to someone in your
       // City Drive session; the driver's own game decides who's allowed in (friends, ask first, or locked).
       case 'car': {
-        const K = ['ask', 'ok', 'no', 'leave', 'out', 'kick'];
+        const K = ['ask', 'ok', 'no', 'leave', 'out', 'kick', 'visit', 'visitok', 'visitno'];
         if (!room || !K.includes(m.k)) break;
         const to = room.players.get(m.to); if (!to || to === p || !to.ws) break;
         if (now() - (p.carAt || 0) < 250) break; p.carAt = now();

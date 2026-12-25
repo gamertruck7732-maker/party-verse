@@ -670,7 +670,7 @@ export class Life {
       this.$('lfStreet').textContent = `Inside ${I.p.name}`;
       if (this.sitting) best = { act: 'stand', icon: '🧍', label: this.sitting.lie ? 'Get up' : 'Stand up', d: 0 };
       if (best?.act === 'pay') { const n = this.basket?.length || 0; best = { ...best, label: n ? `Pay for ${n} ${n === 1 ? 'thing' : 'things'} (${this.basket.reduce((a, b) => a + b.price, 0)} 🪙)` : 'Pay at the till (your basket is empty)' }; }
-      for (const st of I.I.staff) if (!st.said && Math.hypot(st.x - lx, st.z - lz) < 4.5) { st.said = true; const G2 = { cafe: 'Hiya! What can I get you?', food: 'Hello! Eat in or take away?', pub: 'Evening! What are you having?', supermarket: 'Morning! Need a hand finding anything?', clothes: 'Hi there, shout if you want a different size', cardealer: 'Welcome in! Fancy a test drive?', arcade: 'Prizes at the counter when you\u2019re done!', cinema: 'Tickets and snacks here!', jobcentre: 'Looking for work? Take a seat', office: 'Here for a shift?', books: 'Let me know if you\u2019re after anything in particular' }; this.toast(`💬 "${G2[I.I.kind] || 'Hello! Let me know if you need anything'}"`, 2600); }
+      for (const st of I.I.staff) if (!st.said && Math.hypot(st.x - lx, st.z - lz) < 4.5) { st.said = true; const G2 = { cafe: 'Hiya! What can I get you?', food: 'Hello! Eat in or take away?', pub: 'Evening! What are you having?', supermarket: 'Morning! Need a hand finding anything?', clothes: 'Hi there, shout if you want a different size', cardealer: 'Welcome in! Fancy a test drive?', corporate: `Good morning, welcome to ${I.p.company || 'the office'}. Who are you here to see?`, flats: 'Morning! Visiting someone?', arcade: 'Prizes at the counter when you\u2019re done!', cinema: 'Tickets and snacks here!', jobcentre: 'Looking for work? Take a seat', office: 'Here for a shift?', books: 'Let me know if you\u2019re after anything in particular' }; this.toast(`💬 "${G2[I.I.kind] || 'Hello! Let me know if you need anything'}"`, 2600); }
       this.near = best ? { inSpot: true, ...best, name: best.label } : null;
       this.show('lfPrompt', !!best);
       if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = { exit: 'Go out', sit: 'Sit', stand: 'Stand', pick: 'Pick up', fridge: 'Open', pay: 'Pay', lights: 'Switch', tv: 'Switch', arcade: 'Play', brew: 'Make', avatar: 'Try on', cook: 'Cook', rest: 'Lie down' }[best.act] || 'Go'; }
@@ -688,13 +688,19 @@ export class Life {
       const cands = C.placesNear(P.x, P.z, null, 6, 1);
       const h = this.home; cands.push({ ...h, kind: 'home', icon: '🏠', name: 'Your home', label: h.address, dist: Math.hypot(h.x - P.x, h.z - P.z) });
       for (const t of C.TUBE_PLACES) if (Math.abs(t.x - P.x) < 12 && Math.abs(t.z - P.z) < 12) cands.push(t);
+      if (this.onFoot) {
+        const bd = C.buildingDoorNear(P.x, P.z, 4.5); if (bd) cands.push(bd);
+        // a friend's front door (anyone in your session whose home this is)
+        const hd = C.houseDoorNear(P.x, P.z, 3.5);
+        if (hd && hd.id !== h.id) { const who = (this.players?.() || []).find(q => q.home === hd.id && !q.detached); if (who) cands.push({ ...hd, kind: 'friendhome', owner: who.id, who: who.name, friend: who.friend, icon: '🏡', name: `${who.name}'s house`, label: hd.address }); }
+      }
       for (const p of cands) { const d = Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.side != null ? Math.hypot(C.kerbOf(p).x - P.x, C.kerbOf(p).z - P.z) : 1e9); if (d < R && (!near || d < near.d)) near = { ...p, d }; }
       if (near?.kind === 'charger') near = null;     // you charge by parking, not by going in
     }
     if (rideNear && (!near || rideNear.d < 3.6)) near = rideNear;   // a car right next to you wins over the shop behind it
     this.near = near;
     this.show('lfPrompt', !!near);
-    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : near.kind === 'ride' ? 'Get in' : 'Go in'; }
+    if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : near.kind === 'ride' ? 'Get in' : near.kind === 'friendhome' ? 'Knock' : 'Go in'; }
     // job progress
     const s = this.shift;
     if (s && s.stops[s.i]) {
@@ -1624,6 +1630,15 @@ export class Life {
       }
       return this.net.send({ t: 'car', k: 'no', to: m.from, why: friend ? 'is busy' : 'only lets friends in' });
     }
+    if (m.k === 'visit') {
+      if (this.rideAsk) return this.net.send({ t: 'car', k: 'visitno', to: m.from, why: 'is busy' });
+      this.rideAsk = { ...m, visit: true }; this.$('rideAskText').textContent = `🏡 ${m.name}${this.isFriend?.(m.name) ? ' (friend)' : ''} is knocking at your door. Let them in?`;
+      this.$('rideYes').textContent = 'Let them in'; this.show('rideAsk', true); this.sfx.click?.(); this.say(`${m.name} is at your door.`);
+      clearTimeout(this.rideAskT); this.rideAskT = setTimeout(() => this.answerRide(false), 20000);
+      return;
+    }
+    if (m.k === 'visitok' && this.knocking?.owner === m.from) { const p = this.knocking; this.knocking = null; clearTimeout(this.knockT); this.toast(`🏡 ${m.name} let you in`, 2000); return this.goIn({ ...p, allowed: true }); }
+    if (m.k === 'visitno' && this.knocking?.owner === m.from) { this.knocking = null; clearTimeout(this.knockT); return this.toast(`🚪 ${m.name} ${m.why || "can't have visitors right now"}`, 2600); }
     if (m.k === 'ok' && this.askingRide === m.from) return this.startRide(m.from, m.name);
     if (m.k === 'no' && this.askingRide === m.from) { this.askingRide = null; return this.toast(`🚫 ${m.name} ${m.why || 'said no'}`, 2800); }
     if (m.k === 'leave' && this.passengers.has(m.from)) { this.passengers.delete(m.from); this.toast(`👋 ${m.name} got out`, 2000); return this.paintRideChip(); }
@@ -1636,7 +1651,8 @@ export class Life {
   }
   answerRide(yes) {
     const m = this.rideAsk; if (!m) return;
-    this.rideAsk = null; clearTimeout(this.rideAskT); this.show('rideAsk', false);
+    this.rideAsk = null; clearTimeout(this.rideAskT); this.show('rideAsk', false); this.$('rideYes').textContent = 'Let them in';
+    if (m.visit) { this.net.send({ t: 'car', k: yes ? 'visitok' : 'visitno', to: m.from, why: yes ? undefined : 'didn\u2019t answer the door' }); if (yes) this.toast(`🏡 You let ${m.name} into your house`, 2200); return; }
     if (yes && (!this.onFoot || this.parked)) this.letIn(m.from, m.name); else this.net.send({ t: 'car', k: 'no', to: m.from, why: 'said no' });
   }
   startRide(id, name) {
@@ -1773,6 +1789,7 @@ export class Life {
     f.classList.add('on'); setTimeout(() => { fn(); this.world.camTarget?.set(this.walker.x, this.walker.y + 1.4, this.walker.z); setTimeout(() => f.classList.remove('on'), 120); }, 220);
   }
   goIn(p) {
+    if (p.kind === 'friendhome' && !p.allowed) return this.knock(p);
     const kind = roomKind(p);
     if (!kind) return this.enter(p);
     if (!this.onFoot) this.action(true);
@@ -1814,6 +1831,22 @@ export class Life {
     };
     if (now) return done();
     this.fade(done);
+  }
+  // offices: ride the lift between the lobby and a floor of desks (and back)
+  changeFloor() {
+    const I = this.inside; if (!I) return;
+    const p = I.p, up = !p.floor, n = up ? 2 + Math.floor(Math.random() * Math.max(2, (p.floors || 12) - 2)) : 0;
+    this.goOut(true);
+    this.goIn({ ...p, floor: n });
+    this.toast(up ? `🛗 Floor ${n} · ${p.company}` : '🛗 Ground floor · reception', 2000);
+    this.sfx.click?.();
+  }
+  // a friend's house: knock, and they choose whether to let you in
+  knock(p) {
+    if (this.knocking) return;
+    this.knocking = p; this.net.send({ t: 'car', k: 'visit', to: p.owner });
+    this.toast(`🚪 Knock knock… waiting for ${p.who} to answer`, 2600); this.sfx.click?.();
+    clearTimeout(this.knockT); this.knockT = setTimeout(() => { if (this.knocking === p) { this.knocking = null; this.toast(`Nobody came to the door. ${p.who} might be busy`, 2600); } }, 20000);
   }
   sitDown(s) {
     const I = this.inside, st = s.wprop ? { x: s.wprop.x, z: s.wprop.z } : { x: I.ox + s.seat.x, z: I.oz + s.seat.z };
@@ -1891,6 +1924,14 @@ export class Life {
     if (s.act === 'exit') return this.goOut();
     if (s.act === 'menu') return this.enter(p);
     if (s.act === 'stand') return this.standUp();
+    if (s.act === 'lift') return this.changeFloor();
+    if (s.act === 'reception') return this.toast(`💬 "Here's a visitor pass for ${p.company}. Take the lift up to any floor!"`, 3000);
+    if (s.act === 'meeting') { this.sitDown({ ...s, seat: { x: s.x + 0.6, z: s.z + 1.3, ry: 0, y: 0.48 } }); return this.toast(['🗓️ "Right, next slide please…"', '🗓️ "Let\u2019s take that offline."', '🗓️ "Can everyone see my screen?"'][Math.floor(Math.random() * 3)], 2600); }
+    if (s.act === 'post') return this.toast(['📬 No post for you today', '📬 A leaflet for a pizza place', '📬 Someone else\u2019s parcel. You leave it be'][Math.floor(Math.random() * 3)], 2200);
+    if (s.act === 'concierge') return this.toast(`💬 "Morning! Lovely day. Let me know if you're expecting a delivery."`, 2600);
+    if (s.act === 'flatlift') return this.toast('🛗 The lift needs a resident\u2019s fob. Knock on a friend\u2019s door instead', 2600);
+    if (s.act === 'notice') return this.toast(['📌 "Bin day is Tuesday"', '📌 "Summer party on the roof terrace!"', '📌 "Lost: one grey cat, answers to Biscuit"'][Math.floor(Math.random() * 3)], 2600);
+    if (s.act === 'menu' && p.kind === 'friendhome') return this.toast(`🏡 This is ${p.who}'s home. Make yourself comfortable`, 2400);
     if (s.act === 'sit') return this.sitDown(s);
     if (s.act === 'tv') { const on = I.I.fx.tv?.(); this.toast(on ? ['📺 PARTYVERSE News is on', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)] : '📺 TV off', 2200); this.sfx.click?.(); return; }
     if (s.act === 'lights') { const on = I.I.fx.lights(); this.toast(on ? '💡 Lights on' : '🌑 Lights off', 1400); this.sfx.click?.(); return; }

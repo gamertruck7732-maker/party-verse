@@ -722,11 +722,12 @@ net.on('lobby', () => enterHub());
 net.on('roundIntro', startRound);
 net.on('s', (m) => {
   if (G.mode === 'podium' || performance.now() - G.levelLoadedAt < 400) return; // ignore stale positions from the previous level
-  for (const [id, x, y, z, ry, a, car] of m.l) {
+  for (const [id, x, y, z, ry, a, car, home] of m.l) {
     if (id === net.id || G.bots.has(id)) continue;
     const av = G.avatars.get(id);
     if (!av) continue;
     av.carT = Array.isArray(car) ? car : null;   // their car, when they're out of it
+    av.home = typeof home === 'string' ? home : null;   // which house is theirs
     if (!av.target) av.char.root.position.set(x, y, z);
     av.target = { x, y, z, ry, a };
   }
@@ -1275,6 +1276,7 @@ function frame() {
       msg.r = Math.round(me.body.ry * 100) / 100;
       msg.a = drive?.on ? (life?.onFoot ? (life.riding ? 2 : 1) : carFlags(drive.car)) : flagsOf(me.body);
     }
+    if (msg.p && life?.on && life.home?.id) msg.hm = life.home.id;
     if (msg.p && drive?.on && life?.on && life.onFoot && life.parked) { const k = drive.car; msg.c = [k.x, k.y, k.z, k.ry].map(v => Math.round(v * 100) / 100).concat(k.type | 0); }
     if (G.bots.size) msg.b = [...G.bots.values()].filter(b => b.status === 'alive')
       .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), b.car ? carFlags(b.car) : flagsOf(b.body)]);
@@ -1454,7 +1456,7 @@ life.players = () => {
     const info = playerInfo(id); if (!info) continue;
     const b = G.bots.get(id), x = b?.car ? b.car.x : a.cx ?? a.target?.x, z = b?.car ? b.car.z : a.cz ?? a.target?.z;
     if (x == null) continue;
-    out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) && a.target.a !== 2, riding: a.target?.a === 2 });
+    out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) && a.target.a !== 2, riding: a.target?.a === 2, home: a.home });
     if (a.carT && a.dcx != null) out.push({ id: id + ':car', owner: id, name: info.name, x: a.dcx, z: a.dcz, bot: false, friend: !!social?.isFriend(info.name), walking: false, riding: false, detached: true });
   }
   return out;

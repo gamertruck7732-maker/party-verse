@@ -48,11 +48,15 @@ const LOOK = {
   hall:        { floor: ['tile', '#e8e1d3', '#d8cfbd'], wall: '#efe7d8', accent: '#8c6d3f', light: 0xfff0d6, size: [26, 20], tall: 1.7 },
   office:      { floor: ['carpet', '#55606e'], wall: '#eef1f4', accent: '#2463b6', light: 0xf2f6ff, size: [18, 14] },
   shop:        { floor: ['tile', '#ecebe8', '#dedcd8'], wall: '#f6f4f1', accent: '#2463b6', light: 0xfff6ea, size: [16, 12] },
+  corporate:   { floor: ['tile', '#ebe8e3', '#dcd7cf'], wall: '#f4f3f1', accent: '#1f3b63', light: 0xf4f7ff, size: [28, 20], tall: 1.5 },
+  officefloor: { floor: ['carpet', '#3d4652'], wall: '#eef1f4', accent: '#2463b6', light: 0xf2f6ff, size: [30, 22] },
+  flats:       { floor: ['tile', '#d8d2c6', '#cfc8bb'], wall: '#ece5d8', accent: '#7a5a3a', light: 0xfff0d8, size: [16, 12] },
 };
 // which room a place gets (null = no inside, it keeps its menu card)
 export function roomKind(p) {
   if (!p) return null;
-  if (p.kind === 'home') return 'home';
+  if (p.kind === 'home' || p.kind === 'friendhome') return 'home';
+  if (p.kind === 'building') return p.cat === 'corporate' ? (p.floor ? 'officefloor' : 'corporate') : 'flats';
   if (p.kind === 'shop') return LOOK[p.cat] ? p.cat : 'shop';
   if (p.kind === 'landmark') {
     if (['depot', 'taxi', 'post', 'bus', 'jobs'].includes(p.cat) || ['depot', 'taxi', 'post', 'bus', 'jobs'].some(k => (p.lm || '').startsWith(k))) return 'office';
@@ -313,6 +317,63 @@ export function buildInterior(p, opts = {}) {
     spot(W / 2 - 0.9, -1.3, '🍳', 'Cook something in the kitchen', 'cook', 1.0);
     spot(W / 2 - 2.6, 0.6, '🏠', 'Your home: share your address, move house', 'menu', 1.6);
     plant(-W / 2 + 0.8, D / 2 - 1.2); art(-W / 2 + 0.05, -1, Math.PI / 2); art(-2, back + 0.05, 0, 1.8, 1);
+  } else if (kind === 'corporate') {
+    // reception desk in front of the company's name, security gates, lifts at the back
+    const logo = labelTex(opts.company || p.company || 'Welcome', L.accent);
+    add(BOX, M(0xffffff, { map: logo, e: 0xffffff, emap: logo, ei: 0.25, r: 0.4 }), 0, 3.1, back + 0.08, 9, 1.5, 0.06, { cast: false });
+    add(BOX, M(0x2a2f36, { r: 0.35, m: 0.4 }), 0, 1.3, back + 0.05, 12, 2.6, 0.04, { cast: false });
+    counter(0, back + 4.2, 6, 'Talk to reception', 'reception');
+    for (let i = 0; i < 6; i++) { if (i === 2 || i === 3) continue; const x = -7.5 + i * 3; box(M(0x9aa4ad, { m: 0.8, r: 0.25 }), x, 0, 1.2, 0.35, 1.05, 1.4); add(BOX, new THREE.MeshPhysicalMaterial({ color: 0xcfe6f5, transparent: true, opacity: 0.35, roughness: 0.05 }), x + 0.9, 0.95, 1.2, 1.4, 0.7, 0.04, { cast: false }); }
+    for (let i = 0; i < 3; i++) {
+      const x = -6 + i * 6;
+      add(BOX, M(0xb9c0c7, { m: 0.9, r: 0.2 }), x, 1.4, back + 0.12, 2.2, 2.8, 0.1, { cast: false });
+      add(BOX, M(0x6b7480, { m: 0.9, r: 0.25 }), x, 1.4, back + 0.17, 0.04, 2.7, 0.02, { cast: false });
+      add(BOX, M(0x000000, { e: 0x7cc4ff, ei: 1.2 }), x, 3.05, back + 0.18, 0.5, 0.18, 0.02, { cast: false });
+    }
+    spot(-6, back + 1.8, '🛗', `Take the lift up`, 'lift', 1.6); spot(6, back + 1.8, '🛗', `Take the lift up`, 'lift', 1.6);
+    for (const sx of [-1, 1]) { box(M(0x3b3f46, { r: 0.8 }), sx * (W / 2 - 3), 0, D / 2 - 4, 3, 0.45, 1); add(BOX, M(0x3b3f46, { r: 0.8 }), sx * (W / 2 - 3), 0.8, D / 2 - 4 + 0.45, 3, 0.55, 0.12); seat(sx * (W / 2 - 3) - 0.7, D / 2 - 4, Math.PI, 0.47, 'Sit in reception'); seat(sx * (W / 2 - 3) + 0.7, D / 2 - 4, Math.PI, 0.47, 'Sit in reception'); }
+    plant(-W / 2 + 1, back + 1); plant(W / 2 - 1, back + 1); plant(-W / 2 + 1, D / 2 - 1.4); plant(W / 2 - 1, D / 2 - 1.4);
+    for (let i = 0; i < 4; i++) person(-8 + R() * 16, -1 + R() * 6, R() * 6, R() > 0.5 ? 0x2b3440 : 0x5a6676);
+  } else if (kind === 'officefloor') {
+    // big windows with the city outside, rows of desks, a glass meeting room, a kitchen, and the lifts
+    const sky = skylineTex(opts.floorNo || p.floor || 10);
+    for (const [x, z, w, ry] of [[0, back + 0.06, W - 0.4, 0], [-W / 2 + 0.06, 0, D - 0.4, Math.PI / 2], [W / 2 - 0.06, 0, D - 0.4, -Math.PI / 2]]) {
+      const pane = new THREE.Mesh(BOX, M(0xffffff, { map: sky, e: 0xffffff, emap: sky, ei: 0.85, r: 0.1 })); pane.scale.set(w, HH - 0.9, 0.04); pane.position.set(x, HH / 2 + 0.2, z); pane.rotation.y = ry; g.add(pane);
+      for (let q = -w / 2; q <= w / 2; q += 3) { const mu = new THREE.Mesh(BOX, M(0x2b3038, { m: 0.6, r: 0.3 })); mu.scale.set(0.08, HH, 0.1); mu.position.set(ry ? x : x + q, HH / 2, ry ? z + q : z); g.add(mu); }
+    }
+    for (let r2 = 0; r2 < 3; r2++) for (let i = 0; i < 4; i++) {
+      const x = -W / 2 + 4.5 + i * 4.6, z = back + 4 + r2 * 3.6;
+      box(M(0xe8e4dc, { r: 0.45 }), x, 0, z, 3.2, 0.74, 1.4);
+      const scr = add(BOX, M(0x0c0f14, { e: new THREE.Color().setHSL(0.58 + R() * 0.1, 0.5, 0.45).getHex(), ei: 0.8 }), x - 0.6, 1.05, z - 0.35, 0.8, 0.48, 0.04);
+      add(BOX, M(0x0c0f14, { e: 0x3a7bd5, ei: 0.7 }), x + 0.7, 1.05, z - 0.35, 0.8, 0.48, 0.04);
+      void scr;
+      if (R() < 0.55) person(x - 0.4, z + 0.95, Math.PI, new THREE.Color().setHSL(R(), 0.35, 0.45).getHex());
+      else chair(x - 0.4, z + 1.05, Math.PI);
+    }
+    const mx = W / 2 - 4.5, mz = D / 2 - 4.5;
+    for (const [x, z, w, d] of [[mx - 3, mz, 0.06, 6], [mx, mz - 3, 6, 0.06]]) { add(BOX, new THREE.MeshPhysicalMaterial({ color: 0xd8ecf7, transparent: true, opacity: 0.28, roughness: 0.05 }), x, HH / 2, z, w, HH, d, { cast: false }); boxes.push({ x, z, hx: Math.max(0.1, w / 2), hz: Math.max(0.1, d / 2), top: 99 }); }
+    box(M(0x5b4636, { r: 0.4 }), mx + 0.5, 0, mz + 0.5, 3, 0.75, 1.5);
+    for (let i = 0; i < 3; i++) for (const sd of [-1, 1]) chair(mx - 0.6 + i * 1.1, mz + 0.5 + sd * 1.15, sd > 0 ? Math.PI : 0);
+    spot(mx - 1, mz - 1.6, '🗓️', 'Join the meeting', 'meeting', 1.4);
+    box(M(0x2a2f36, { r: 0.35 }), -W / 2 + 4, 0, D / 2 - 3, 4, 0.95, 0.8);
+    box(M(0x9aa4ad, { m: 0.9, r: 0.22 }), -W / 2 + 3, 0.95, D / 2 - 3, 0.6, 0.55, 0.45, { solid: false });
+    spot(-W / 2 + 3, D / 2 - 1.8, '☕', 'Make a flat white (6 🪙)', 'brew', 1.2);
+    let st = 0; fx.steam = () => { st = 2; };
+    add(BOX, M(0xb9c0c7, { m: 0.9, r: 0.2 }), 0, 1.4, D / 2 - 0.1, 2.2, 2.8, 0.1, { cast: false });
+    spot(0, D / 2 - 1.4, '🛗', 'Take the lift back down', 'lift', 1.5);
+    void st;
+  } else if (kind === 'flats') {
+    // the entrance hall of a block of flats: letterboxes, a concierge, the lift and the stairs
+    for (let r2 = 0; r2 < 4; r2++) for (let i = 0; i < 8; i++) { add(BOX, M(0x7d8590, { m: 0.7, r: 0.35 }), -W / 2 + 0.12, 0.9 + r2 * 0.42, -3 + i * 0.5, 0.1, 0.36, 0.44); add(BOX, M(0x1d2024), -W / 2 + 0.18, 1.0 + r2 * 0.42, -3 + i * 0.5, 0.02, 0.04, 0.3, { cast: false }); }
+    spot(-W / 2 + 1.4, -1.2, '📬', 'Check the letterboxes', 'post', 1.4);
+    counter(W / 2 - 3.2, -1, 3, 'Say hello to the concierge', 'concierge');
+    add(BOX, M(0xb9c0c7, { m: 0.9, r: 0.2 }), 0, 1.4, back + 0.1, 2.2, 2.8, 0.1, { cast: false });
+    spot(0, back + 1.5, '🛗', 'Call the lift', 'flatlift', 1.4);
+    for (let st = 0; st < 8; st++) box(M(0xcfc8bb, { r: 0.6 }), -W / 2 + 2.2, 0, back + 1.2 + st * 0.45, 2.2, 0.18 * (st + 1), 0.45);
+    add(BOX, M(0xf1ece2, { r: 0.8 }), 3, 1.6, back + 0.05, 1.6, 1.1, 0.04, { cast: false });
+    spot(3, back + 1.3, '📌', 'Read the noticeboard', 'notice', 1.2);
+    box(M(0x5a4a3a, { r: 0.6 }), 2, 0, D / 2 - 3.2, 2.2, 0.45, 0.6); seat(1.4, D / 2 - 3.2, Math.PI, 0.47, 'Sit on the bench'); seat(2.6, D / 2 - 3.2, Math.PI, 0.47, 'Sit on the bench');
+    plant(W / 2 - 1, D / 2 - 1.4); plant(-W / 2 + 1, D / 2 - 1.4);
   } else if (kind === 'hall') {
     for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const x = s * (W / 2 - 3.5), z = back + 3 + i * (D - 6) / 3; add(CYL, M(0xe8e0cf, { r: 0.6 }), x, HH / 2, z, 1, HH, 1); boxes.push({ x, z, hx: 0.5, hz: 0.5, top: 99 }); }
     box(M(0x8c6d3f, { r: 0.5 }), 0, 0, back + 3, 3, 1.2, 1.4);
@@ -361,5 +422,26 @@ function screenTex(kind, w, h) {
   };
   draw(0);
   return { tex, draw };
+}
+// a company name on a wall
+function labelTex(text, accent) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 170; const x = cv.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 1024, 170);
+  x.fillStyle = typeof accent === 'string' ? accent : '#1f3b63'; x.font = '700 92px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 512, 90, 980);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// the view from an office window: sky, and towers with lit windows, lower the higher you are
+function skylineTex(floor) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#8fb7e3'); g.addColorStop(0.7, '#d6e4f2'); g.addColorStop(1, '#eef2f5'); x.fillStyle = g; x.fillRect(0, 0, 1024, 256);
+  let s = floor * 997 + 13; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const horizon = 150 + Math.min(80, floor * 2);
+  for (let i = 0; i < 70; i++) {
+    const w = 18 + R() * 40, h = (20 + R() * 120) * (1 - Math.min(0.7, floor / 60)), bx = R() * 1024, by = horizon - h;
+    x.fillStyle = `hsl(215, ${10 + R() * 12}%, ${55 + R() * 20}%)`; x.fillRect(bx, by, w, 256 - by);
+    x.fillStyle = 'rgba(255,255,255,.35)'; for (let wy = by + 4; wy < 250; wy += 7) for (let wx = bx + 3; wx < bx + w - 3; wx += 6) if (R() < 0.5) x.fillRect(wx, wy, 3, 3);
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; }

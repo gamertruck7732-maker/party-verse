@@ -402,6 +402,47 @@ export function kerbOf(p) {
   if (p.side === 1) return { x: p.x + off, z: p.z };
   return { x: p.x - off, z: p.z };
 }
+// ---------- buildings you can walk into: office towers and blocks of flats ----------
+const B_NAMES = ['Meridian', 'Aldgate', 'Sovereign', 'Riverside', 'Paternoster', 'Cheapside', 'Broadgate', 'Lancaster', 'Marlborough', 'Wellington', 'Kingsgate', 'Exchange', 'Bishopsgate', 'Albion', 'Victoria', 'Regency', 'Monument', 'Embassy', 'Castle', 'Portland', 'Clarence', 'Trinity', 'Sterling', 'Beacon'];
+const B_KIND = ['House', 'Tower', 'Place', 'Court', 'Plaza', 'Square', 'Point', 'Gate'];
+const COMPANIES = ['Nimbus Bank', 'Orbit Media', 'Kestrel Insurance', 'Lumen Labs', 'Thames Capital', 'Brightwave Studios', 'Northstar Law', 'Pixel & Co', 'Granite Engineering', 'Juniper Health', 'Atlas Shipping', 'Copperfield Publishing', 'Halcyon Games', 'Mosaic Design', 'Vantage Energy', 'Quill & Ink', 'Redline Motors', 'Seabird Airlines', 'PARTYVERSE HQ', 'Cobalt Robotics'];
+const F_NAMES = ['Barbican', 'Trellick', 'Balfron', 'Keeling', 'Brunswick', 'Golden Lane', 'Alexandra', 'Dawson', 'Silchester', 'Lillington', 'Churchill', 'Dolphin', 'Pullman', 'Kensal', 'Hallfield', 'Spa Green'];
+export function buildingOf(i, j) {
+  const k = kindAt(i, j);
+  if (k === K.TOWER) {
+    const h = hash(i, j, 81), n = B_NAMES[Math.floor(h * B_NAMES.length)], t = B_KIND[Math.floor(hash(i, j, 82) * B_KIND.length)];
+    return { cat: 'corporate', name: `${n} ${t}`, company: COMPANIES[Math.floor(hash(i, j, 83) * COMPANIES.length)], floors: 12 + Math.floor(hash(i, j, 84) * 30) };
+  }
+  if (k === K.FLATS) return { cat: 'flats', name: `${F_NAMES[Math.floor(hash(i, j, 85) * F_NAMES.length)]} House`, floors: 4 + Math.floor(hash(i, j, 86) * 10) };
+  return null;
+}
+// the front door of an office or flats block nearest to you (one in the middle of each side), within r metres
+export function buildingDoorNear(x, z, r = 4) {
+  const i = cellOf(x), j = cellOf(z); let best = null;
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+    const bi = i + di, bj = j + dj; if (bi < 0 || bj < 0 || bi >= N || bj >= N) continue;
+    const b = buildingOf(bi, bj); if (!b) continue;
+    const x0 = blockLo(bi), x1 = blockHi(bi), z0 = blockLo(bj), z1 = blockHi(bj), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    const doors = [[mx, z0 + 1.6, 0, Math.PI, 'ew', bj], [x1 - 1.6, mz, 1, Math.PI / 2, 'ns', bi + 1], [mx, z1 - 1.6, 2, 0, 'ew', bj + 1], [x0 + 1.6, mz, 3, -Math.PI / 2, 'ns', bi]];
+    for (const [dx, dz, side, ry, axis, kk] of doors) {
+      const d = Math.hypot(dx - x, dz - z); if (d > r || (best && d >= best.d)) continue;
+      const street = streetNameOf(axis, kk, axis === 'ew' ? bi : bj), num = 1 + Math.floor(hash(bi, bj, side) * 60);
+      best = { id: `b${bi}.${bj}.${side}`, kind: 'building', cat: b.cat, i: bi, j: bj, side, x: dx, z: dz, ry, d,
+        name: b.cat === 'corporate' ? `${b.company}, ${b.name}` : b.name, icon: b.cat === 'corporate' ? '🏢' : '🏬',
+        label: b.cat === 'corporate' ? `${b.floors} floors · ${num} ${street}` : `Flats · ${num} ${street}`, floors: b.floors, company: b.company, building: b.name, address: `${num} ${street}` };
+    }
+  }
+  return best;
+}
+// the house whose front door is nearest (on a street of terraced houses), within r metres
+export function houseDoorNear(x, z, r = 3.5) {
+  const i = cellOf(x), j = cellOf(z); let best = null;
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+    const bi = i + di, bj = j + dj; if (bi < 0 || bj < 0 || bi >= N || bj >= N) continue;
+    for (const h of housesOf(bi, bj)) { const d = Math.hypot(h.x - x, h.z - z); if (d < r && (!best || d < best.d)) best = { ...h, d }; }
+  }
+  return best;
+}
 // a landmark/workplace as a place, with its door on the south side of its block
 export function landmarkPlace(L) {
   const x = blockAt(L.i), z = blockHi(L.j) - 1.2;

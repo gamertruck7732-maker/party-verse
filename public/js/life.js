@@ -8,7 +8,7 @@ import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
 import { setSiren } from './audio.js';
 
 const MPH = 2.237;
-const RANGE = 9000;
+const RANGE = 27000;   // metres on a full battery
 // turn arrows, drawn like a maps app
 function navArrow(dir, size = 34) {
   const P = { left: 'M15 30V17a5 5 0 0 0-5-5H6m0 0 5-5m-5 5 5 5', right: 'M9 30V17a5 5 0 0 1 5-5h4m0 0-5-5m5 5-5 5', u: 'M8 30V12a6 6 0 0 1 12 0v6m0 0-4-4m4 4 4-4', end: 'M12 3a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z', straight: 'M12 30V5m0 0-6 6m6-6 6 6' }[dir] || 'M12 30V5m0 0-6 6m6-6 6 6';
@@ -175,8 +175,8 @@ export class Life {
   // car: battery drain and charging. Returns nothing; changes the car in place.
   carStep(c, h) {
     const moved = c.speed * h;
-    let use = c.flying ? moved / RANGE * 1.4 * (c.boosting ? 1.6 : 1) + h * 0.0004 + Math.max(0, c.vy) * h / RANGE * 3
-      : moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 25) / 30);
+    let use = c.flying ? moved / RANGE * 1.4 * (c.boosting ? 1.6 : 1) + h * 0.00015 + Math.max(0, c.vy) * h / RANGE * 2
+      : moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 30) / 60);
     this.battery = Math.max(0, this.battery - use);
     // Superchargers and your home charger
     const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = C.kerbOf(home);

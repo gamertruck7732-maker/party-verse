@@ -449,7 +449,7 @@ class Room {
   broadcastStates() {
     if (this.players.size === 0) return;
     const list = [];
-    for (const p of this.players.values()) if (p.state) list.push([p.id, ...p.state]);
+    for (const p of this.players.values()) if (p.state) list.push(p.car ? [p.id, ...p.state, p.car] : [p.id, ...p.state]);
     if (list.length) this.broadcast({ t: 's', l: list, n: now() });
   }
 }
@@ -587,7 +587,11 @@ wss.on('connection', (ws) => {
         break;
       case 'st': {
         if (!room) return;
-        if (Array.isArray(m.p)) p.state = [...m.p.slice(0, 3).map(Number), Number(m.r) || 0, m.a | 0];
+        if (Array.isArray(m.p)) {
+          p.state = [...m.p.slice(0, 3).map(Number), Number(m.r) || 0, m.a | 0];
+          // City Drive: your car, when you're out of it (parked, sent somewhere, summoned or driven remotely)
+          p.car = Array.isArray(m.c) && m.c.length === 5 && m.c.every(Number.isFinite) ? m.c.map(Number) : null;
+        }
         if (Array.isArray(m.b)) for (const b of m.b) {
           if (owns(b[0]) && b[0] !== p.id) {
             const bot = room.players.get(b[0]);

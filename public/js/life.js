@@ -657,7 +657,7 @@ export class Life {
     let near = null;
     if (this.onFoot) {
       let best = null; for (const q of this.players?.() || []) { if (q.bot || q.walking || q.riding) continue; const d = Math.hypot(q.x - P.x, q.z - P.z); if (d < 4.5 && (!best || d < best.d)) best = { ...q, d }; }
-      if (best) var rideNear = { kind: 'ride', id: best.id, who: best.name, name: `${best.name}'s car`, label: best.friend ? 'Friend' : '', icon: '🚗', friend: best.friend };
+      if (best) var rideNear = { kind: 'ride', id: best.owner || best.id, who: best.name, name: `${best.name}'s car`, label: best.friend ? 'Friend' : '', icon: '🚗', friend: best.friend, d: best.d };
     }
     if (this.onFoot || c.speed < 2.5) {
       const cands = C.placesNear(P.x, P.z, null, 6, 1);
@@ -666,7 +666,7 @@ export class Life {
       for (const p of cands) { const d = Math.min(Math.hypot(p.x - P.x, p.z - P.z), p.side != null ? Math.hypot(C.kerbOf(p).x - P.x, C.kerbOf(p).z - P.z) : 1e9); if (d < R && (!near || d < near.d)) near = { ...p, d }; }
       if (near?.kind === 'charger') near = null;     // you charge by parking, not by going in
     }
-    if (!near && rideNear) near = rideNear;
+    if (rideNear && (!near || rideNear.d < 3.6)) near = rideNear;   // a car right next to you wins over the shop behind it
     this.near = near;
     this.show('lfPrompt', !!near);
     if (near) { this.$('lfPromptText').textContent = `${near.icon} ${near.name}${near.label && near.kind !== 'home' ? ` · ${near.label}` : ''}`; this.$('lfPromptBtn').textContent = near.kind === 'home' ? 'Go home' : near.kind === 'tube' ? 'Take the Tube' : near.kind === 'ride' ? 'Get in' : 'Go in'; }
@@ -1005,7 +1005,7 @@ export class Life {
   // everyone else in this City Drive session, friends first
   peopleList() {
     const P = this.pos();
-    return (this.players?.() || []).map(p => {
+    return (this.players?.() || []).filter(p => !p.detached).map(p => {
       const L = C.locate(p.x, p.z);
       return { kind: 'person', id: 'P' + p.id, follow: p.id, icon: p.friend ? '🤝' : p.bot ? '🤖' : '🧑', name: p.name, label: `${p.friend ? 'Friend · ' : ''}${p.walking ? 'walking' : 'driving'} on ${L.street}`, district: L.district, x: p.x, z: p.z, dist: Math.hypot(p.x - P.x, p.z - P.z), friend: p.friend };
     }).sort((a, b) => (b.friend - a.friend) || a.dist - b.dist);
@@ -1439,7 +1439,7 @@ export class Life {
   onCar(m) {
     if (!this.on) return;
     if (m.k === 'ask') {
-      if (this.onFoot || this.riding) return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'is not in their car' });
+      if ((this.onFoot && !this.parked) || this.riding) return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'is not near their car' });
       const lock = this.carLock(), friend = !!this.isFriend?.(m.name);
       if (lock === 'locked') { this.toast(`🔒 ${m.name} tried to get in. Your car is locked`, 3000); this.sentryEvent(`${m.name} tried to open your locked car`, this.drive.car, m.from); return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'has locked their car' }); }
       if (this.passengers.size >= 3) return this.net.send({ t: 'car', k: 'no', to: m.from, why: 'has a full car' });
@@ -1464,7 +1464,7 @@ export class Life {
   answerRide(yes) {
     const m = this.rideAsk; if (!m) return;
     this.rideAsk = null; clearTimeout(this.rideAskT); this.show('rideAsk', false);
-    if (yes && !this.onFoot) this.letIn(m.from, m.name); else this.net.send({ t: 'car', k: 'no', to: m.from, why: 'said no' });
+    if (yes && (!this.onFoot || this.parked)) this.letIn(m.from, m.name); else this.net.send({ t: 'car', k: 'no', to: m.from, why: 'said no' });
   }
   startRide(id, name) {
     this.askingRide = null; clearTimeout(this.askT);
@@ -1537,7 +1537,7 @@ export class Life {
     if (!LS.get('pv-sentry', true) || !this.parked || this.remote || !(this.onFoot || this.riding)) return;
     const car = this.parked, now = performance.now();
     const seen = (key, text, who, cool = 25000) => { if (now - (this.sentrySeen.get(key) || -1e9) < cool) return; this.sentrySeen.set(key, now); this.sentryEvent(text, car, who); };
-    for (const q of this.players?.() || []) { if (q.id === this.riding?.id) continue; const d = Math.hypot(q.x - car.x, q.z - car.z); if (d < 4.5) seen('p' + q.id, q.walking ? `${q.name} walked up to your car` : `${q.name} drove right up to your car`, q); }
+    for (const q of this.players?.() || []) { if (q.id === this.riding?.id || q.detached) continue; const d = Math.hypot(q.x - car.x, q.z - car.z); if (d < 4.5) seen('p' + q.id, q.walking ? `${q.name} walked up to your car` : `${q.name} drove right up to your car`, q); }
     (this.level.traffic || []).forEach((v, i) => { if (v.active && Math.hypot(v.x - car.x, v.z - car.z) < 3) seen('t' + i, v.kind === 'bus' ? 'A bus brushed past your car' : 'A car came very close to your car', v, 40000); });
     for (const [i, p] of (this.level.peds?.list || []).entries()) if (p.i >= 0 && Math.hypot(p.x - car.x, p.z - car.z) < 1.4) { seen('w' + i, 'Someone stopped right next to your car', p, 90000); break; }
   }

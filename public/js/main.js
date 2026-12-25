@@ -60,7 +60,7 @@ const G = {
 const me = { body: new Body(), char: new Character({ avatar: profile.avatar, showName: false }) };
 // City Drive controller (cars, chase cam, speedo, minimap)
 let drive = null, social = null, voice = null, life = null;
-const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => id === net.id || id === 'parked' ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
+const initDrive = () => { drive = new Drive({ world, fx, sfx, $, paintOf: (id) => (id = String(id).replace(/:car$/, '')) === net.id || id === 'parked' ? (currentAvatar().shirtColor || '#e9edf2') : (playerInfo(id)?.avatar?.shirtColor || '#e9edf2') }); };
 world.scene.add(me.char.root);
 const fx = new FX(world.scene, world.mobile);
 world.setQuality(currentGfx());
@@ -722,10 +722,11 @@ net.on('lobby', () => enterHub());
 net.on('roundIntro', startRound);
 net.on('s', (m) => {
   if (G.mode === 'podium' || performance.now() - G.levelLoadedAt < 400) return; // ignore stale positions from the previous level
-  for (const [id, x, y, z, ry, a] of m.l) {
+  for (const [id, x, y, z, ry, a, car] of m.l) {
     if (id === net.id || G.bots.has(id)) continue;
     const av = G.avatars.get(id);
     if (!av) continue;
+    av.carT = Array.isArray(car) ? car : null;   // their car, when they're out of it
     if (!av.target) av.char.root.position.set(x, y, z);
     av.target = { x, y, z, ry, a };
   }
@@ -988,6 +989,7 @@ function otherCars(exceptId) {
   const out = [];
   for (const [id, a] of G.avatars) if (id !== exceptId && a.char.root.visible !== undefined && a.target && (a.target.a & 64) && !G.bots.has(id)) out.push({ x: a.char.root.position.x, y: 0, z: a.char.root.position.z });
   for (const b of G.bots.values()) if (b.car && b.id !== exceptId && b.status === 'alive') out.push(b.car);
+  for (const a of G.avatars.values()) if (a.carT && a.dcx != null) out.push({ x: a.dcx, y: a.dcy || 0, z: a.dcz });
   if (exceptId !== net.id && drive?.car) out.push(drive.car);
   return out;
 }
@@ -1149,7 +1151,12 @@ function frame() {
     for (const [id, a] of G.avatars) {
       const bot = G.bots.get(id);
       const alive = G.round?.participants.includes(id) && G.round.status.get(id) === 'alive';
-      if (!alive) { drive.hide(id); a.char.root.visible = false; continue; }
+      if (!alive) { drive.hide(id); drive.hide(id + ':car'); a.char.root.visible = false; continue; }
+      if (a.carT && !bot) {
+        const [qx, qy, qz, qr, qt] = a.carT, k2 = 1 - Math.exp(-dt * 10), jump = a.dcx == null || Math.hypot(qx - a.dcx, qz - a.dcz) > 25;
+        a.dcx = jump ? qx : a.dcx + (qx - a.dcx) * k2; a.dcz = jump ? qz : a.dcz + (qz - a.dcz) * k2; a.dcy = jump ? qy : a.dcy + (qy - a.dcy) * k2; a.dcr = jump ? qr : angleLerp(a.dcr, qr, k2);
+        drive.place(id + ':car', a.dcx, a.dcy, a.dcz, a.dcr, { type: qt | 0, steer: 0, boosting: false, drift: 0, vy: 0, flying: a.dcy > 1 }, null, dt);
+      } else { drive.hide(id + ':car'); a.dcx = null; }
       let x, y, z, ry, info;
       if (bot?.car) { const k = bot.car; x = k.x; y = k.y; z = k.z; ry = k.ry; info = { type: k.type, steer: k.steer, boosting: k.boosting, drift: k.drift }; }
       else if (a.target) {
@@ -1268,6 +1275,7 @@ function frame() {
       msg.r = Math.round(me.body.ry * 100) / 100;
       msg.a = drive?.on ? (life?.onFoot ? (life.riding ? 2 : 1) : carFlags(drive.car)) : flagsOf(me.body);
     }
+    if (msg.p && drive?.on && life?.on && life.onFoot && life.parked) { const k = drive.car; msg.c = [k.x, k.y, k.z, k.ry].map(v => Math.round(v * 100) / 100).concat(k.type | 0); }
     if (G.bots.size) msg.b = [...G.bots.values()].filter(b => b.status === 'alive')
       .map(b => [b.id, ...[b.body.pos.x, b.body.pos.y, b.body.pos.z, b.body.ry].map(v => Math.round(v * 100) / 100), b.car ? carFlags(b.car) : flagsOf(b.body)]);
     if (msg.p || msg.b) net.send(msg);
@@ -1447,11 +1455,17 @@ life.players = () => {
     const b = G.bots.get(id), x = b?.car ? b.car.x : a.cx ?? a.target?.x, z = b?.car ? b.car.z : a.cz ?? a.target?.z;
     if (x == null) continue;
     out.push({ id, name: info.name, x, z, bot: !!info.bot, friend: !!social?.isFriend(info.name), walking: !b && a.target && !(a.target.a & 64) && a.target.a !== 2, riding: a.target?.a === 2 });
+    if (a.carT && a.dcx != null) out.push({ id: id + ':car', owner: id, name: info.name, x: a.dcx, z: a.dcz, bot: false, friend: !!social?.isFriend(info.name), walking: false, riding: false, detached: true });
   }
   return out;
 };
 life.isFriend = (name) => !!social?.isFriend(name);
-life.rideTarget = (id) => { const a = G.avatars.get(id); if (!a?.target || a.cx == null || G.round?.status.get(id) !== 'alive') return null; return { x: a.cx, y: a.cy, z: a.cz, ry: a.cr, driving: !!(a.target.a & 64) }; };
+life.rideTarget = (id) => {
+  const a = G.avatars.get(id); if (!a?.target || G.round?.status.get(id) !== 'alive') return null;
+  if (a.carT && a.dcx != null) return { x: a.dcx, y: a.dcy, z: a.dcz, ry: a.dcr, driving: true };   // their car, without them in it
+  if (a.cx == null) return null;
+  return { x: a.cx, y: a.cy, z: a.cz, ry: a.cr, driving: !!(a.target.a & 64) };
+};
 net.on('car', (m) => life?.onCar(m));
 social.onNavigate = (name, check) => { if (!check) { show('phone', false); document.body.classList.remove('show-friends'); } return life.navigateTo(name, check); };
 // game controllers: say hello, and A on the home screen starts a game

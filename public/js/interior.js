@@ -57,10 +57,10 @@ export function roomKind(p) {
   if (!p) return null;
   if (p.kind === 'home' || p.kind === 'friendhome') return 'home';
   if (p.kind === 'building') return p.cat === 'corporate' ? (p.floor ? 'officefloor' : 'corporate') : 'flats';
-  if (p.kind === 'shop') return LOOK[p.cat] ? p.cat : 'shop';
+  if (p.kind === 'shop') return p.look && LOOK[p.look] ? p.look : LOOK[p.cat] ? p.cat : 'shop';
   if (p.kind === 'landmark') {
     if (['depot', 'taxi', 'post', 'bus', 'jobs'].includes(p.cat) || ['depot', 'taxi', 'post', 'bus', 'jobs'].some(k => (p.lm || '').startsWith(k))) return 'office';
-    if (['abbey', 'cathedral', 'palace', 'britmus', 'museum', 'station', 'clock', 'gherkin', 'power', 'canary', 'observatory', 'camden'].includes(p.lm)) return 'hall';
+    if (['abbey', 'cathedral', 'palace', 'britmus', 'museum', 'station', 'clock', 'gherkin', 'power', 'canary', 'observatory', 'camden'].includes(p.lm) || /abbey|cathedral|palace|museum|castle|tower|gallery|station|hall|college/.test(p.lm || '')) return 'hall';
   }
   return null;
 }

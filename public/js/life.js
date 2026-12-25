@@ -2,7 +2,8 @@
 // shops and places, your home and address, a job with paid shifts, and a navigation assistant with
 // turn-by-turn directions (spoken, if you like). The city itself is in levels/city.js.
 import * as THREE from 'three';
-import * as C from './levels/citylayout.js';
+import * as C from './real/compat.js';
+import { MapRender } from './real/maprender.js';
 import { CARS, carOf, setFlying, FLY_CEIL, buildCar } from './vehicle.js';
 import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
 import { setSiren } from './audio.js';
@@ -82,7 +83,7 @@ const LANDMARK_INFO = {
   power: 'Battersea Power Station and its four white chimneys.', bridgeT: 'The Tower of London, and Tower Bridge across the Thames.',
   canary: 'Canary Wharf, with the pyramid-topped tower whose light blinks over Docklands.', observatory: 'The Royal Observatory in Greenwich Park, home of the Prime Meridian.',
 };
-const SIGHTS = C.LANDMARK_PLACES.filter(p => p.cat === 'landmark').length;
+let SIGHTS = 30; C.ready.then(() => { SIGHTS = C.LANDMARK_PLACES.length; });
 const PASSENGERS = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Tom', 'Zara', 'Jack', 'Leila', 'Sam'];
 
 export class Life {
@@ -127,7 +128,7 @@ export class Life {
     $('navVoice').checked = this.voice; $('navVoice').onchange = () => { this.voice = $('navVoice').checked; LS.set('pv-nav-voice', this.voice); };
     $('navChips').innerHTML = CHIPS.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join('');
     $('navChips').querySelectorAll('button').forEach(b => b.onclick = () => this.chip(b.dataset.k));
-    $('mapIn').onclick = () => { this.mapZoom = Math.min(16, this.mapZoom * 2); this.drawMap(); };
+    $('mapIn').onclick = () => { this.mapZoom = Math.min(256, this.mapZoom * 2); this.drawMap(); };
     $('mapOut').onclick = () => { this.mapZoom = Math.max(1, this.mapZoom / 2); this.drawMap(); };
     $('cityMap').addEventListener('click', (e) => this.mapTap(e));
     $('lcNext').onclick = () => this.coachNext(true);
@@ -140,10 +141,12 @@ export class Life {
   start(level) {
     this.level = level; this.on = true; this.onFoot = false; this.parked = null;
     document.body.classList.add('life');
+    if (!this.home) { C.ready.then(() => { if (this.on && this.level === level) { this.on = false; this.start(level); } }); return; }   // the place index is still loading
+    this.mapR = new MapRender(C.map, null); C.ready.then(g => { this.mapR.gaz = g; }); this.mapR.onLoad = () => { if (!this.$('phone').classList.contains('hidden')) this.drawMap(); };
     const h = this.home; level.setHome(h);
     // start outside your front door, facing along your street
     const k = C.kerbOf(h), c = this.drive.car;
-    if (c) { c.x = k.x; c.z = k.z; c.ry = h.side === 0 || h.side === 2 ? (h.side === 0 ? -Math.PI / 2 : Math.PI / 2) : (h.side === 1 ? Math.PI : 0); c.vx = c.vz = 0; this.drive.camYaw = c.ry + Math.PI; c.battery = this.battery; }
+    if (c) { c.x = k.x; c.z = k.z; c.ry = k.ry ?? 0; c.vx = c.vz = 0; this.drive.camYaw = c.ry + Math.PI; c.battery = this.battery; }
     this.applyQuality();
     level.stream(c.x, c.z, 10);
     this.toast(`🏠 You live at ${h.address}, ${h.district}. Press M for maps and jobs, E to get out.`, 5200);
@@ -154,9 +157,10 @@ export class Life {
   // how far the city streams in, and how busy the streets are, follow the graphics setting
   applyQuality() {
     const q = this.q = this.world.qualityKey, L = this.level;
-    L.radius = { ultra: 650, high: 540, balanced: 420, saver: 300 }[q] || 520;
+    L.radius = { ultra: 1500, high: 1200, balanced: 950, saver: 700 }[q] || 1000;
     L.pedFrac = q === 'saver' ? 0.4 : q === 'balanced' ? 0.7 : 1;
     L.trafficFrac = q === 'saver' ? 0.45 : q === 'balanced' ? 0.7 : 1;
+    this.fogBase = null;
   }
   stop() {
     if (!this.on) return;
@@ -179,10 +183,10 @@ export class Life {
       : moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 30) / 60);
     this.battery = Math.max(0, this.battery - use);
     // Superchargers and your home charger
-    const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = C.kerbOf(home);
+    const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = home ? C.kerbOf(home) : { x: 1e9, z: 1e9 };
     const atHome = Math.hypot(c.x - hk.x, c.z - hk.z) < 9;
     c.charging = false;
-    if (c.speed < 1.5 && !c.flying && (ch || atHome) && this.battery < 1) { this.battery = Math.min(1, this.battery + h * (ch ? 0.055 : 0.02)); c.charging = ch ? 'super' : 'home'; }
+    if (c.speed < 1.5 && !c.flying && (ch || atHome) && this.battery < 1) { this.battery = Math.min(1, this.battery + h * (ch ? (ch.super ? 0.055 : 0.028) : 0.02)); c.charging = ch ? (ch.super ? 'super' : 'public') : 'home'; }
     // boost refills by itself, but an empty battery means no boost and a crawl
     if (!c.boosting) c.boost = Math.min(1, c.boost + h * 0.1);
     if (this.battery <= 0) {
@@ -252,7 +256,7 @@ export class Life {
     if (s > 0.3) { let d = Math.atan2(w.vx, w.vz) - w.ry; d = ((d % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI; w.ry += d * Math.min(1, h * 12); }
     w.speed = s;
   }
-  slabAt(x, z) { const i = C.cellOf(x), j = C.cellOf(z); if (i < 0 || j < 0 || i >= C.N || j >= C.N) return 0; if (x < C.blockLo(i) || x > C.blockHi(i) || z < C.blockLo(j) || z > C.blockHi(j)) return 0; return C.isWater(i, j) ? 0 : 0.15; }
+  slabAt() { return 0; }
 
   // ---------- self-driving: every car drives itself at full speed, stops to charge when it needs to,
   // and the Roadster takes to the sky when flying is the quicker way ----------
@@ -420,7 +424,7 @@ export class Life {
 
     // nearly flat in the air: come down now, over the nearest street (not onto a roof)
     if (c.flying && this.battery < 0.04 && !ap.landNow) {
-      const k = C.nearestRoad(c.x); ap.landNow = { x: C.roadAt(k), z: c.z, name: 'the street below' };
+      const r = C.map.snap(c.x, c.z); ap.landNow = { x: r ? r.x : c.x, z: r ? r.z : c.z, name: 'the street below' };
       this.toast('🪫 Battery very low. Landing on the street below', 3000);
     }
     if (ap.landNow) ap.target = ap.landNow;
@@ -444,10 +448,8 @@ export class Life {
     if (!this.dest && !(ap.mode === 'air' && c.flying)) {
       if (c.speed > 1.2) return BRAKE;
       if (ap.toCharger) {
-        const st = C.stallsOf(ap.toCharger.i, ap.toCharger.j);
-        const taken = (this.players?.() || []).map(p => [p.x, p.z]);
-        const free = st.filter(s => !taken.some(([x, z]) => Math.hypot(x - s.x, z - s.z) < 2.5)).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
-        ap.bay = free[0] || st[0]; ap.bayT = 0; ap.phase = 'bay'; return BRAKE;
+        const b = C.chargerBay(ap.toCharger);
+        ap.bay = { x: b.x, z: b.z, ry: b.ry + Math.PI }; ap.bayT = 0; ap.phase = 'bay'; return BRAKE;
       }
       this.autoOff(`🤖 Self-driving: arrived at ${ap.final?.name || 'your destination'}`);
       return BRAKE;
@@ -540,7 +542,7 @@ export class Life {
         const j = C.inJunction(p.x, p.z); if (!j) continue;
         if (j[0] + ',' + j[1] === hk) continue;
         if (C.lightAt(j[0], j[1])) {
-          const st = C.lightState(j[0], j[1], Math.abs(p.dx) > Math.abs(p.dz) ? 'x' : 'z');
+          const st = C.lightState(j[0], j[1], p.dx, p.dz);
           if (st === 'r' || (st === 'a' && p.s > c.speed * 1.3 + 4)) { const room = p.s - 2.5, safe = room <= 0 ? 0 : Math.sqrt(2 * 6 * room); if (safe < target) { target = safe; if (safe < 0.5) ap.waiting = true; } }
         }
         break;
@@ -624,6 +626,13 @@ export class Life {
     if (!this.on) return;
     this.lawTick(dt);
     if (this.world.qualityKey !== this.q) this.applyQuality();
+    // high in the sky: see further (thinner haze, more of the city loaded)
+    { const f = this.world.scene.fog, cy = this.onFoot || !this.drive.car ? 0 : Math.max(0, this.drive.car.y || 0);
+      if (!this.fogBase || this.fogBase.q !== this.q) this.fogBase = { q: this.q, near: f.near, far: f.far, r: this.level.radius };
+      const up = Math.min(1, cy / 220);
+      f.near = this.fogBase.near + up * 600; f.far = this.fogBase.far + up * 2600;
+      const cam = this.world.camera, want = Math.max(3000, f.far + 200); if (Math.abs(cam.far - want) > 60) { cam.far = want; cam.updateProjectionMatrix(); }
+      this.level.radius = this.fogBase.r + up * 1600; }
     if (this.drive.car && this.lastType !== this.drive.car.type) { this.lastType = this.drive.car.type; if (this.ap) this.ap.mode = null; this.paintAuto(); }
     const c = this.drive.car, P = this.remote ? { x: c.x, z: c.z } : this.pos();
     this.level.player.x = P.x; this.level.player.z = P.z; this.level.player.speed = this.onFoot ? this.walker.speed || 0 : c.speed; this.level.player.car = !this.onFoot;
@@ -638,7 +647,7 @@ export class Life {
     this.coachTick();
     // HUD
     const pct = Math.round(this.battery * 100);
-    this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
+    this.$('chargeTag').textContent = c.flying ? `✈️ ${Math.round(c.y)} m up · 🔋 ${pct}%` : c.charging ? `⚡ ${c.charging === 'super' ? 'Supercharging' : c.charging === 'public' ? 'Charging' : 'Charging at home'} · ${pct}%` : `🔋 ${pct}% · ${fmtDist(this.battery * RANGE)}`;
     this.$('boostFill').style.transform = `scaleX(${this.battery.toFixed(3)})`;
     this.$('speedo').classList.toggle('low-batt', this.battery < 0.15);
     // the battery chip: always on screen, in the car or on foot, on every device
@@ -662,7 +671,7 @@ export class Life {
     this.sentryTick();
     if (this.summon) this.paintSummon();
     const L = C.locate(P.x, P.z);
-    this.$('lfStreet').textContent = L.park || L.street; this.$('lfArea').textContent = L.district;
+    this.$('lfStreet').textContent = L.park || (L.ref && !L.street.startsWith(L.ref) ? `${L.street} · ${L.ref}` : L.street); this.$('lfArea').textContent = L.district;
     // things you can go into
     if (this.inside) {
       const I = this.inside, lx = P.x - I.ox, lz = P.z - I.oz;
@@ -671,7 +680,7 @@ export class Life {
       if (this.sitting) best = { act: 'stand', icon: '🧍', label: this.sitting.lie ? 'Get up' : 'Stand up', d: 0 };
       // office work: sit at a free desk on a floor of your company's building
       const sh = this.shift, cur = sh?.stops[sh.i];
-      if (cur?.kind === 'task' && cur.office?.startsWith(`b${I.p.i}.${I.p.j}.`)) {
+      if (cur?.kind === 'task' && cur.office === I.p.id) {
         if (I.I.kind === 'officefloor' && this.sitting) best = { act: 'work', icon: cur.icon, label: cur.label, d: 0, task: cur.task };
         else if (!best && (!this.workHint || performance.now() - this.workHint > 9000)) { this.workHint = performance.now(); this.toast(I.I.kind === 'officefloor' ? '💼 Sit at a free desk to start work' : '💼 Take the lift up to your desk', 2600); }
       }
@@ -684,7 +693,7 @@ export class Life {
     }
     if (this.remote) { this.near = null; this.show('lfPrompt', false); return; }
     if (this.riding) { this.near = null; this.show('lfPrompt', true); this.$('lfPromptText').textContent = `🚗 Riding with ${this.riding.name}`; this.$('lfPromptBtn').textContent = 'Get out'; return; }
-    const R = this.onFoot ? 4.5 : 9, c = this.drive.car;
+    const R = this.onFoot ? 7 : 10, c = this.drive.car;
     let near = null;
     if (this.onFoot) {
       let best = null; for (const q of this.players?.() || []) { if (q.bot || q.walking || q.riding) continue; const d = Math.hypot(q.x - P.x, q.z - P.z); if (d < 4.5 && (!best || d < best.d)) best = { ...q, d }; }
@@ -769,17 +778,21 @@ export class Life {
     this.say(`This is a ${line.name} line train to ${to.name}. Mind the gap.`);
     const ms = Math.min(6500, 1600 + t.stops * 650);
     setTimeout(() => {
-      const w = this.walker; w.x = to.x + 1.3; w.z = to.z + 5.2; w.y = 0.15; w.vx = w.vz = w.vy = 0; w.ry = 0;
+      const w = this.walker, out = this.pavementBy(to.x, to.z); w.x = out.x; w.z = out.z; w.y = 0; w.vx = w.vz = w.vy = 0; w.ry = out.ry;
       this.level.boxesAt = null; this.level.stream(w.x, w.z, 9);
       this.input.yaw = Math.PI;
       setTimeout(() => { this.show('tubeRide', false); this.riding = false; this.say(`${to.name}. Please take all your belongings with you.`); this.toast(`🚇 ${to.name}`, 2200); if (this.dest) this.reroute(); }, 500);
     }, ms);
   }
   // bring the car to the nearest street lane beside you
+  // a spot on the pavement beside the nearest street (for coming out of stations and buildings)
+  pavementBy(x, z) {
+    const r = C.map.snap(x, z); if (!r) return { x, z, ry: 0 };
+    const dx = x - r.x, dz = z - r.z, d = Math.hypot(dx, dz) || 1, out = r.w / 2 + 1.4;
+    return { x: r.x + dx / d * out, z: r.z + dz / d * out, ry: Math.atan2(-dx, -dz) };
+  }
   fetched(quiet) {
-    const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
-    const a = { x: C.roadAt(ri) + C.LANE, z: w.z, ry: 0 }, b = { x: w.x, z: C.roadAt(rj) - C.LANE, ry: Math.PI / 2 };
-    const p = [a, b].filter(q => !C.overWater(q.x, q.z)).sort((m, n) => Math.hypot(m.x - w.x, m.z - w.z) - Math.hypot(n.x - w.x, n.z - w.z))[0] || a;
+    const w = this.walker, k = C.kerbOf({ x: w.x, z: w.z }), p = { x: k.x, z: k.z, ry: k.ry ?? 0 };
     const c = this.drive.car; c.x = p.x; c.z = p.z; c.ry = p.ry; c.vx = c.vz = 0; c.y = 0;
     this.parked = { x: p.x, z: p.z, ry: p.ry, type: c.type }; this.level.extra = [{ x: p.x, z: p.z, hx: 1, hz: 2.4, ry: p.ry, top: 1.7 }]; this.level.boxesAt = null;
     this.toast(quiet ? '🚗 Your car pulled up beside you' : '🚗 Your car is waiting on the street next to you', 2400);
@@ -823,8 +836,8 @@ export class Life {
     const P = this.pos(), ch = C.placesNear(P.x, P.z, 'supercharger', 1, 60)[0];
     if (!ch) return this.toast('No Supercharger found nearby', 2400);
     if (this.onFoot) { this.onFoot = false; this.parked = null; this.level.extra = []; document.body.classList.remove('on-foot'); this.paintDoor(); }
-    const stalls = C.stallsOf(ch.i, ch.j), st = stalls[Math.floor(Math.random() * stalls.length)], c = this.drive.car;
-    c.x = st.x; c.z = st.z; c.y = 0; c.vx = c.vz = c.vy = 0; c.speed = 0; c.flying = false; c.ry = st.ry + Math.PI;
+    const st = C.chargerBay(ch), c = this.drive.car;
+    c.x = st.x; c.z = st.z; c.y = 0; c.vx = c.vz = c.vy = 0; c.speed = 0; c.flying = false; c.ry = st.ry;
     this.drive.camYaw = c.ry + Math.PI; this.drive.paintFly();
     this.level.boxesAt = null; this.level.stream(c.x, c.z, 8);
     this.show('lfTow', false);
@@ -1059,19 +1072,14 @@ export class Life {
     this.setDest(this.peopleList().find(q => q.follow === p.id)); this.toast(`🧭 Directions to ${name}`, 1800); return true;
   }
   search(q) {
-    q = q.trim().toLowerCase(); if (!q) return this.results([]);
-    const P = this.pos();
-    const pool = [...C.LANDMARK_PLACES, ...C.PARK_PLACES, ...C.TUBE_PLACES, ...C.placesNear(P.x, P.z, null, 120, 30)];
-    for (const [name, i, j] of C.DISTRICTS) pool.push({ kind: 'district', icon: '📍', name, label: 'District', x: C.blockAt(i), z: C.roadAt(j), address: '' });
-    const seen = new Set(), out = [];
-    // addresses and streets: "372 Regent Walk", "Regent Walk, Hackney"
-    const addr = C.searchAddress(q, 12);
-    for (const p of addr) { p.dist = Math.hypot(p.x - P.x, p.z - P.z); }
-    if (/^\d/.test(q)) { if (addr.length) return this.results(addr.sort((a, b) => (a.kind === 'street') - (b.kind === 'street') || a.dist - b.dist)); }
-    for (const p of pool) { const hay = `${p.name} ${p.label || ''} ${p.address || ''} ${p.district || ''} ${p.cat || ''}`.toLowerCase(); if (hay.includes(q) && !seen.has(p.id || p.name)) { seen.add(p.id || p.name); p.dist = Math.hypot(p.x - P.x, p.z - P.z); out.push(p); } }
-    out.sort((a, b) => (a.name.toLowerCase().startsWith(q) ? -1 : 0) - (b.name.toLowerCase().startsWith(q) ? -1 : 0) || a.dist - b.dist);
-    const streets = addr.filter(p => p.kind === 'street').sort((a, b) => b.exact - a.exact || a.dist - b.dist);
-    this.results([...out.slice(0, 8), ...streets.slice(0, 6), ...addr.filter(p => p.kind !== 'street')].slice(0, 14));
+    q = q.trim(); if (!q) return this.results([]);
+    const P = this.pos(), lq = q.toLowerCase();
+    const near = C.placesNear(P.x, P.z, null, 200, 30).filter(p => `${p.name} ${p.label || ''}`.toLowerCase().includes(lq));
+    const out = [...near, ...C.searchAddress(q, 16)], seen = new Set(), list = [];
+    for (const p of out) { const k = p.name + Math.round(p.x / 40) + ',' + Math.round(p.z / 40); if (seen.has(k)) continue; seen.add(k); p.dist = Math.hypot(p.x - P.x, p.z - P.z); list.push(p); }
+    const rank = (p) => (p.name.toLowerCase() === lq ? 0 : p.name.toLowerCase().startsWith(lq) ? 1 : 2);
+    list.sort((a, b) => rank(a) - rank(b) || a.dist - b.dist);
+    this.results(list.slice(0, 14));
   }
   results(list) {
     const el = this.$('navResults');
@@ -1083,50 +1091,31 @@ export class Life {
   }
 
   // ---------- the city map ----------
-  mapBase() {
-    if (this.drawMapBase) return this.drawMapBase;
-    const S = 1400, cv = document.createElement('canvas'); cv.width = cv.height = S;
-    const x = cv.getContext('2d'), k = S / (C.HALF * 2), P = (v) => (v + C.HALF) * k;
-    x.fillStyle = '#5b6370'; x.fillRect(0, 0, S, S);
-    const COL = { [C.K.WATER]: '#3f7fb3', [C.K.TOWER]: '#2c3340', [C.K.SHOPS]: '#353140', [C.K.FLATS]: '#30343e', [C.K.HOUSES]: '#2a2f38', [C.K.PARK]: '#3e7a44', [C.K.PLAZA]: '#3a3d44', [C.K.CHARGE]: '#a32b3a', [C.K.LANDMARK]: '#9a7a2e' };
-    for (let i = 0; i < C.N; i++) for (let j = 0; j < C.N; j++) { x.fillStyle = COL[C.kindAt(i, j)] || '#2a2f38'; x.fillRect(P(C.blockLo(i)), P(C.blockLo(j)), (C.blockHi(i) - C.blockLo(i)) * k + 0.4, (C.blockHi(j) - C.blockLo(j)) * k + 0.4); }
-    // the river covers the roads between its blocks too
-    x.fillStyle = '#3f7fb3';
-    for (let i = 0; i < C.N; i++) { const r = C.riverRow(i); x.fillRect(P(C.roadAt(i)), P(C.blockLo(r)), (C.roadAt(i + 1) - C.roadAt(i)) * k + 0.5, (C.blockHi(r + 1) - C.blockLo(r)) * k); }
-    x.fillStyle = '#8a929e';
-    for (let kk = 0; kk <= C.N; kk += 8) { const r = C.riverRow(kk); x.fillRect(P(C.roadAt(kk)) - 1.5, P(C.blockLo(r)) - 1, 3, (C.blockHi(r + 1) - C.blockLo(r)) * k + 2); }
-    // the Underground: coloured lines between stations, white dots for stations
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    Object.entries(C.TUBE_SEQ).forEach(([l, seqs], li) => { x.strokeStyle = C.TUBE_LINES[l].color === '#000000' ? '#1a1a1a' : C.TUBE_LINES[l].color; x.lineWidth = 5; for (const seq of seqs) { x.beginPath(); seq.forEach((id, n) => { const s = C.TUBE_BY_ID[id], ox = (li % 3 - 1) * 3; n ? x.lineTo(P(s.x) + ox, P(s.z) + ox) : x.moveTo(P(s.x) + ox, P(s.z) + ox); }); x.stroke(); } });
-    for (const s of C.TUBE) { x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 2; x.beginPath(); x.arc(P(s.x), P(s.z), 5.5, 0, 7); x.fill(); x.stroke(); }
-    x.font = '700 24px "Chakra Petch", sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(255,255,255,.85)'; x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = 4;
-    for (const [name, i, j] of C.DISTRICTS) x.fillText(name, P(C.blockAt(i)), P(C.blockAt(j)));
-    this.drawMapBase = cv; return cv;
-  }
   mapView() {
-    const P = this.pos(), cv = this.$('cityMap'), W = cv.width, span = C.HALF * 2 / this.mapZoom;
-    let cx = this.mapZoom === 1 ? 0 : P.x, cz = this.mapZoom === 1 ? 0 : P.z;
-    cx = Math.max(-C.HALF + span / 2, Math.min(C.HALF - span / 2, cx)); cz = Math.max(-C.HALF + span / 2, Math.min(C.HALF - span / 2, cz));
+    const P = this.pos(), cv = this.$('cityMap'), W = cv.width, span = 90000 / this.mapZoom;   // zoom 1 shows London to Reading
+    const cx = this.mapZoom <= 1 ? -26000 : P.x, cz = this.mapZoom <= 1 ? 2000 : P.z;
     return { cx, cz, span, W, toPx: (x, z) => [(x - cx) / span * W + W / 2, (z - cz) / span * W + W / 2], toW: (px, py) => [(px - W / 2) / W * span + cx, (py - W / 2) / W * span + cz] };
   }
   drawMap(marks = this.marks) {
     this.marks = marks;
-    const cv = this.$('cityMap'), x = cv.getContext('2d'), V = this.mapView(), base = this.mapBase(), S = base.width;
-    const sx = (V.cx - V.span / 2 + C.HALF) / (C.HALF * 2) * S, sy = (V.cz - V.span / 2 + C.HALF) / (C.HALF * 2) * S, sw = V.span / (C.HALF * 2) * S;
-    x.imageSmoothingEnabled = true; x.drawImage(base, sx, sy, sw, sw, 0, 0, V.W, V.W);
-    if (this.path) { x.strokeStyle = '#5b8cff'; x.lineWidth = 5; x.lineJoin = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = V.toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
-    for (const p of marks || []) { const [px, py] = V.toPx(p.x, p.z); x.font = '20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(p.icon || '📍', px, py); }
-    const h = this.home, [hx, hy] = V.toPx(h.x, h.z); x.font = '22px sans-serif'; x.fillText('🏠', hx, hy);
-    for (const q of this.players?.() || []) { const [qx, qy] = V.toPx(q.x, q.z); x.fillStyle = q.friend ? '#36e3a1' : '#ffffff'; x.strokeStyle = '#0a0f1a'; x.lineWidth = 2; x.beginPath(); x.arc(qx, qy, 6, 0, 7); x.fill(); x.stroke(); if (q.friend || this.mapZoom > 1) { x.font = '600 13px sans-serif'; x.fillStyle = '#fff'; x.fillText(q.name, qx, qy - 13); } }
+    const cv = this.$('cityMap'), x = cv.getContext('2d'), V = this.mapView();
+    this.mapR.draw(x, V.W, V.cx, V.cz, V.span);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (this.path) { x.strokeStyle = '#1a73e8'; x.lineWidth = 6; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = V.toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
+    for (const p of marks || []) { const [px, py] = V.toPx(p.x, p.z); x.font = '20px sans-serif'; x.fillText(p.icon || '📍', px, py); }
+    const h = this.home; if (h) { const [hx, hy] = V.toPx(h.x, h.z); x.font = '22px sans-serif'; x.fillText('🏠', hx, hy); }
+    for (const q of this.players?.() || []) { const [qx, qy] = V.toPx(q.x, q.z); x.fillStyle = q.friend ? '#0f9d58' : '#5f6368'; x.strokeStyle = '#ffffff'; x.lineWidth = 2; x.beginPath(); x.arc(qx, qy, 6, 0, 7); x.fill(); x.stroke(); if (q.friend || this.mapZoom > 8) { x.font = '600 13px sans-serif'; x.fillStyle = '#202124'; x.fillText(q.name, qx, qy - 13); } }
     if (this.dest) { const [dx, dy] = V.toPx(this.dest.x, this.dest.z); x.font = '26px sans-serif'; x.fillText('📍', dx, dy - 10); }
     const P = this.pos(), [px, py] = V.toPx(P.x, P.z), ry = this.onFoot ? this.walker.ry : this.drive.car.ry;
-    x.save(); x.translate(px, py); x.rotate(-ry + Math.PI); x.fillStyle = '#fff'; x.strokeStyle = '#0a0f1a'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -11); x.lineTo(8, 8); x.lineTo(0, 4); x.lineTo(-8, 8); x.closePath(); x.stroke(); x.fill(); x.restore();
+    x.save(); x.translate(px, py); x.rotate(-ry + Math.PI); x.fillStyle = '#1a73e8'; x.strokeStyle = '#ffffff'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, -11); x.lineTo(8, 8); x.lineTo(0, 4); x.lineTo(-8, 8); x.closePath(); x.stroke(); x.fill(); x.restore();
+    x.fillStyle = 'rgba(255,255,255,.85)'; x.fillRect(0, V.W - 18, 300, 18); x.fillStyle = '#5f6368'; x.font = '10px sans-serif'; x.textAlign = 'left'; x.fillText('© OpenStreetMap contributors · OpenFreeMap', 6, V.W - 9);
   }
   mapTap(e) {
     const cv = this.$('cityMap'), r = cv.getBoundingClientRect(), V = this.mapView();
     const [wx, wz] = V.toW((e.clientX - r.left) / r.width * V.W, (e.clientY - r.top) / r.height * V.W);
-    const near = C.placesNear(wx, wz, null, 1, 2)[0];
-    const p = near && near.dist < 60 ? near : { x: C.roadAt(C.nearestRoad(wx)), z: wz, icon: '📍', name: 'Dropped pin', label: C.locate(wx, wz).street, district: C.locate(wx, wz).district };
+    const near = C.placesNear(wx, wz, null, 1, 2)[0], V2 = this.mapView(), rr = V2.span / V2.W * 14;
+    const snap = C.map.snap(wx, wz), L = C.locate(wx, wz);
+    const p = near && near.dist < Math.max(30, rr) ? near : { x: snap && snap.d < 200 ? snap.x : wx, z: snap && snap.d < 200 ? snap.z : wz, icon: '📍', name: 'Dropped pin', label: L.street, district: L.district };
     // out of your car: drop the pin and choose — walk there, or send your car there on its own
     if (this.onFoot && !this.riding && this.parked && !this.inside) {
       const P = this.pos(), pin = { ...p, dist: Math.hypot(p.x - P.x, p.z - P.z) };
@@ -1147,8 +1136,17 @@ export class Life {
   destPoint() { const d = this.dest; if (!this.onFoot && d.side != null) return C.kerbOf(d); return { x: d.x, z: d.z }; }
   reroute(first) {
     if (!this.dest) return;
-    const s = this.pos(), t = this.destPoint();
-    const nodes = Math.hypot(t.x - s.x, t.z - s.z) < 40 ? [] : C.route(s.x, s.z, t.x, t.z);
+    const s = this.pos(), t = this.destPoint(), far = Math.hypot(t.x - s.x, t.z - s.z);
+    let nodes = far < 40 ? [] : C.route(s.x, s.z, t.x, t.z);
+    // the destination isn't on the streets loaded around you yet: plan it in the background, follow a straight line meanwhile
+    if (far >= 40 && (nodes.length <= 1 || !C.map.has(t.x, t.z))) {
+      const ask = this.routeAsk = (this.routeAsk || 0) + 1, dest = this.dest;
+      C.routeAsync(s.x, s.z, t.x, t.z).then(n => { if (n && this.dest === dest && this.routeAsk === ask) this.applyRoute(this.pos(), this.destPoint(), n, first); });
+      if (nodes.length <= 1) { this.$('lfStep') && (this.$('lfStep').textContent = 'Finding the best route…'); nodes = []; }
+    }
+    this.applyRoute(s, t, nodes, first);
+  }
+  applyRoute(s, t, nodes, first) {
     // don't double back to a junction behind you (or overshoot one past the destination)
     const between = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz || 1, u = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L; return u > 0 && u < 1 && Math.hypot(a[0] + dx * u - p[0], a[1] + dz * u - p[1]) < 14; };
     if (nodes.length >= 2 && between([s.x, s.z], nodes[0], nodes[1])) nodes.shift();
@@ -1242,7 +1240,7 @@ export class Life {
       const ang = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
       if (Math.abs(ang) > 0.5) {
         const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2], L = C.locate(mid[0], mid[1]);
-        turns.push({ i, at: run, dir: Math.abs(ang) > 2.6 ? 'u' : ang > 0 ? 'right' : 'left', slight: Math.abs(ang) < 1.1, street: L.street, ref: C.roadRef(L.ns ? 'ns' : 'ew', L.k) });
+        turns.push({ i, at: run, dir: Math.abs(ang) > 2.6 ? 'u' : ang > 0 ? 'right' : 'left', slight: Math.abs(ang) < 1.1, street: L.street, ref: L.ref || '' });
       }
       run += seg(i);
     }
@@ -1297,7 +1295,7 @@ export class Life {
     }
     // speed cameras on the way
     if (!foot) {
-      const cam = C.camsNear(P.x, P.z, 420).map(k => ({ k, d: Math.hypot(k.x - P.x, k.z - P.z), along: (k.x - P.x) * Math.sin(c.ry) + (k.z - P.z) * Math.cos(c.ry) })).filter(o => o.along > 0 && Math.abs(o.k.axis === 'ns' ? o.k.x - P.x : o.k.z - P.z) < 14).sort((a, b) => a.d - b.d)[0];
+      const cam = C.camsNear(P.x, P.z, 420).map(k => ({ k, d: Math.hypot(k.x - P.x, k.z - P.z), along: (k.x - P.x) * Math.sin(c.ry) + (k.z - P.z) * Math.cos(c.ry) })).filter(o => o.along > 0 && Math.abs((o.k.x - P.x) * Math.cos(c.ry) - (o.k.z - P.z) * Math.sin(c.ry)) < 14).sort((a, b) => a.d - b.d)[0];
       $('nvCam').textContent = cam ? `📸 Speed camera in ${fmtDist(cam.d)} · ${cam.k.limit} limit` : ''; this.show('nvCam', !!cam);
       if (cam && cam.d < 380 && !this.spoken.has('cam' + cam.k.x + cam.k.z)) { this.spoken.add('cam' + cam.k.x + cam.k.z); this.say(`Speed camera ahead. The limit is ${cam.k.limit}.`); }
     } else this.show('nvCam', false);
@@ -1332,7 +1330,7 @@ export class Life {
     if (this.overT > 3 && performance.now() - (this.overSaidAt || 0) > 25000) { this.overSaidAt = performance.now(); this.say(`You're over the speed limit. It's ${limit} here.`); }
     // speed cameras: flash when you pass one too fast
     for (const k of C.camsNear(c.x, c.z, 14)) {
-      const onRoad = Math.abs(k.axis === 'ns' ? k.x - c.x : k.z - c.z) < C.AVE / 2 + 1, passing = Math.abs(k.axis === 'ns' ? k.z - c.z : k.x - c.x) < 5;
+      const rx = c.x - k.x, rz = c.z - k.z, onRoad = Math.abs(rx * k.dz - rz * k.dx) < 9, passing = Math.abs(rx * k.dx + rz * k.dz) < 5;
       const id = k.x + ',' + k.z;
       if (onRoad && passing && (this.camSeen?.get(id) || 0) < performance.now() - 30000) {
         (this.camSeen = this.camSeen || new Map()).set(id, performance.now());
@@ -1342,8 +1340,7 @@ export class Life {
     // red lights: entering a junction against a red
     const j = C.inJunction(c.x, c.z), key = j ? j[0] + ',' + j[1] : null;
     if (key && key !== this.lastJn && c.speed > 3 && C.lightAt(j[0], j[1])) {
-      const axis = Math.abs(c.vx) > Math.abs(c.vz) ? 'x' : 'z';
-      if (C.lightState(j[0], j[1], axis) === 'r') this.offence('redlight', 'You went through a red light');
+      if (C.lightState(j[0], j[1], c.vx, c.vz) === 'r') this.offence('redlight', 'You went through a red light');
     }
     this.lastJn = key;
     this.policeTick(dt, c);
@@ -1358,8 +1355,7 @@ export class Life {
     const c = this.drive.car, fx = Math.sin(c.ry), fz = Math.cos(c.ry);
     // appear on the road behind you
     let sx = c.x - fx * 160, sz = c.z - fz * 160;
-    const k = C.nearestRoad(sx), m = C.nearestRoad(sz);
-    if (Math.abs(sx - C.roadAt(k)) < Math.abs(sz - C.roadAt(m))) sx = C.roadAt(k); else sz = C.roadAt(m);
+    const r0 = C.map.snap(sx, sz); if (r0) { sx = r0.x; sz = r0.z; }
     const mesh = buildCar(1, '#f5f7fa');
     const bar = new THREE.Group(), blue = new THREE.MeshBasicMaterial({ color: 0x1e5bff, toneMapped: false }), red = new THREE.MeshBasicMaterial({ color: 0x1e5bff, toneMapped: false });
     const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.32), blue), b2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.32), red);
@@ -1417,30 +1413,21 @@ export class Life {
 
   // ---------- minimap: the streets around you, your route and stops ----------
   drawMini(x, cv, players) {
-    const S = cv.width, P = this.pos(), span = this.onFoot ? 170 : 300 + Math.min(220, this.drive.car.speed * 8), k = S / span;
-    const toPx = (wx, wz) => [(wx - P.x) * k + S / 2, (wz - P.z) * k + S / 2];
-    x.fillStyle = '#3e4652'; x.fillRect(0, 0, S, S);
-    const i0 = C.cellOf(P.x - span / 2) - 1, i1 = C.cellOf(P.x + span / 2) + 1, j0 = C.cellOf(P.z - span / 2) - 1, j1 = C.cellOf(P.z + span / 2) + 1;
-    const COL = { [C.K.WATER]: '#3f7fb3', [C.K.PARK]: '#3e7a44', [C.K.CHARGE]: '#a32b3a', [C.K.LANDMARK]: '#8a6c2a' };
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      if (i < 0 || j < 0 || i >= C.N || j >= C.N) continue;
-      const [a, b] = toPx(C.blockLo(i), C.blockLo(j)), [c2, d] = toPx(C.blockHi(i), C.blockHi(j));
-      x.fillStyle = COL[C.kindAt(i, j)] || '#1d222b'; x.fillRect(a, b, c2 - a, d - b);
-    }
-    for (let i = i0; i <= i1; i++) { if (i < 0 || i >= C.N) continue; const r = C.riverRow(i); for (const j of [r, r + 1]) for (const k2 of [i, i + 1]) if (!C.vSeg(k2, j)) { const [a, b] = toPx(C.roadAt(k2) - C.roadW(k2) / 2, C.blockLo(j)), [c2, d] = toPx(C.roadAt(k2) + C.roadW(k2) / 2, C.blockHi(j)); x.fillStyle = '#3f7fb3'; x.fillRect(a, b, c2 - a, d - b); } for (const m of [r + 1]) if (!C.hSeg(m, i)) { const [a, b] = toPx(C.blockLo(i) - 8, C.roadAt(m) - 8), [c2, d] = toPx(C.blockHi(i) + 8, C.roadAt(m) + 8); x.fillStyle = '#3f7fb3'; x.fillRect(a, b, c2 - a, d - b); } }
-    if (this.path) { x.strokeStyle = '#6ea0ff'; x.lineWidth = 4; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
-    for (const c of this.level.coins.values()) { const p = C.spotPos(c.spot); if (!p) continue; const [px, py] = toPx(p[0], p[2]); if (px < 0 || py < 0 || px > S || py > S) continue; x.fillStyle = c.ring ? '#c58bff' : '#ffd23f'; x.beginPath(); x.arc(px, py, c.ring ? 3 : 1.6, 0, 7); x.fill(); }
-    x.fillStyle = '#9aa3ad'; for (const t of this.level.traffic) if (t.active) { const [px, py] = toPx(t.x, t.z); x.fillRect(px - 1.5, py - 1.5, 3, 3); }
+    const S = cv.width, P = this.pos(), span = this.onFoot ? 170 : 300 + Math.min(220, this.drive.car.speed * 8);
+    if (!this.mapR) return;
+    const toPx = this.mapR.draw(x, S, P.x, P.z, span, { labels: false });
+    if (this.path) { x.strokeStyle = '#1a73e8'; x.lineWidth = 4; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath(); this.path.forEach(([a, b], i) => { const [px, py] = toPx(a, b); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
+    x.fillStyle = '#80868b'; for (const t of this.level.traffic) if (t.active) { const [px, py] = toPx(t.x, t.z); x.fillRect(px - 1.5, py - 1.5, 3, 3); }
     for (const p of players) { const [px, py] = toPx(p.x, p.z); x.fillStyle = p.color; x.beginPath(); x.arc(px, py, 3.2, 0, 7); x.fill(); }
-    const h = this.home, [hx, hy] = toPx(h.x, h.z); x.font = '13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    for (const s of C.TUBE) { const [px, py] = toPx(s.x, s.z); if (px > 0 && py > 0 && px < S && py < S) { x.fillStyle = '#dc241f'; x.beginPath(); x.arc(px, py, 5, 0, 7); x.fill(); x.fillStyle = '#0019a8'; x.fillRect(px - 7, py - 1.5, 14, 3); } }
-    if (hx > -8 && hy > -8 && hx < S + 8 && hy < S + 8) x.fillText('🏠', hx, hy);
+    x.font = '13px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (const s2 of C.TUBE) { const [px, py] = toPx(s2.x, s2.z); if (px > 0 && py > 0 && px < S && py < S) { x.fillStyle = '#dc241f'; x.beginPath(); x.arc(px, py, 5, 0, 7); x.fill(); x.fillStyle = '#0019a8'; x.fillRect(px - 7, py - 1.5, 14, 3); } }
+    const h = this.home; if (h) { const [hx, hy] = toPx(h.x, h.z); if (hx > -8 && hy > -8 && hx < S + 8 && hy < S + 8) x.fillText('🏠', hx, hy); }
     if (this.parked) { const [px, py] = toPx(this.parked.x, this.parked.z); x.fillText('🚗', px, py); }
     if (this.dest) { let [dx, dy] = toPx(this.dest.x, this.dest.z); dx = Math.max(8, Math.min(S - 8, dx)); dy = Math.max(8, Math.min(S - 8, dy)); x.fillText('📍', dx, dy); }
     const ry = this.onFoot ? this.walker.ry : this.drive.car.ry;
-    x.save(); x.translate(S / 2, S / 2); x.rotate(-ry + Math.PI); x.fillStyle = '#ffffff'; x.strokeStyle = '#0d1422'; x.lineWidth = 2;
+    x.save(); x.translate(S / 2, S / 2); x.rotate(-ry + Math.PI); x.fillStyle = '#1a73e8'; x.strokeStyle = '#ffffff'; x.lineWidth = 2;
     x.beginPath(); x.moveTo(0, -7); x.lineTo(5, 5); x.lineTo(0, 2.5); x.lineTo(-5, 5); x.closePath(); x.stroke(); x.fill(); x.restore();
-    x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '600 10px sans-serif'; x.fillText('N', S / 2, 8);
+    x.fillStyle = 'rgba(60,64,67,.8)'; x.font = '600 10px sans-serif'; x.fillText('N', S / 2, 8);
   }
   // walking camera: behind and above you, steered by mouse or finger drag
   camera(dt) {
@@ -1511,9 +1498,8 @@ export class Life {
 
   // ---------- summoning your car: it drives (or flies) itself to you ----------
   summonTarget() {
-    const w = this.walker, ri = C.nearestRoad(w.x), rj = C.nearestRoad(w.z);
-    const a = { x: C.roadAt(ri) + C.LANE * Math.sign(w.x - C.roadAt(ri) || 1), z: w.z }, b = { x: w.x, z: C.roadAt(rj) + C.LANE * Math.sign(w.z - C.roadAt(rj) || 1) };
-    return [a, b].filter(q => !C.overWater(q.x, q.z)).sort((m, n) => Math.hypot(m.x - w.x, m.z - w.z) - Math.hypot(n.x - w.x, n.z - w.z))[0] || a;
+    const w = this.walker, k = C.kerbOf({ x: w.x, z: w.z });
+    return { x: k.x, z: k.z };
   }
   summonPath(c, t) {
     const nodes = Math.hypot(t.x - c.x, t.z - c.z) < 40 ? [] : C.route(c.x, c.z, t.x, t.z);
@@ -1526,7 +1512,7 @@ export class Life {
     if (!p) return;
     if (!this.onFoot || !this.parked) return this.toast('Get out of your car first, then send it on its own', 2400);
     if (this.summon) this.endSummon(false, '');
-    const k = p.side != null ? C.kerbOf(p) : { x: p.x, z: p.z };
+    const k = p.kind === 'charger' || p.cat === 'supercharger' ? C.chargerBay(p) : C.kerbOf(p);
     const charge = p.kind === 'charger' || p.cat === 'supercharger';
     this.startSummon({ x: k.x, z: k.z, name: p.name, charge, at: p });
   }
@@ -1599,9 +1585,9 @@ export class Life {
     this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type };
     this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
     if (arrived && S.to) {
-      if (S.to.charge && S.to.at?.i != null) {
-        const st = C.stallsOf(S.to.at.i, S.to.at.j).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0];
-        c.x = st.x; c.z = st.z; c.ry = st.ry + Math.PI; c.y = 0;
+      if (S.to.charge && S.to.at) {
+        const st = C.chargerBay(S.to.at);
+        c.x = st.x; c.z = st.z; c.ry = st.ry; c.y = 0;
         this.parked = { x: c.x, z: c.z, ry: c.ry, type: c.type }; this.level.extra = [{ x: c.x, z: c.z, hx: 1, hz: 2.4, ry: c.ry, top: 1.7 }]; this.level.boxesAt = null;
       }
       this.$('smTitle').textContent = `Your car has parked at ${S.to.name}`;

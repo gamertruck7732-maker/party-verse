@@ -12,12 +12,15 @@ let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
-import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS, placesNear, LANDMARK_PLACES, PARK_PLACES, OFFICE_TASKS } from '../public/js/levels/citylayout.js';
+import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos } from '../public/js/levels/citylayout.js';
+// City Drive is the real map now: jobs pick real houses, shops and workplaces from OpenStreetMap tiles
+import * as RW from '../public/js/real/compat.js';
+const { JOBS, SHOP_ITEMS, OFFICE_TASKS } = RW;
 // games with server-placed pickups: where they can appear, how many at once, how close you must be
 const PICKUPS = {
   coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
   // City Drive is far too big to fill: coins and sky rings appear around wherever players are
-  citydrive: { spots: CITY_SPOTS, n: 0, near: 9, value: (s) => s >= RING_FROM ? 3 : 1, kinds: { coin: [0, RING_FROM, 70], ring: [RING_FROM, RING_FROM + RING_COUNT, 14] }, nearPlayers: true },
+  citydrive: { spots: CITY_SPOTS, n: 0, near: 9, value: (s) => s >= RING_FROM ? 3 : 1, kinds: {}, nearPlayers: true },   // no floating coins on the real map: you earn by working
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -605,7 +608,7 @@ wss.on('connection', (ws) => {
           // City Drive: your car, when you're out of it (parked, sent somewhere, summoned or driven remotely)
           p.car = Array.isArray(m.c) && m.c.length === 5 && m.c.every(Number.isFinite) ? m.c.map(Number) : null;
           // and which house is your home (so friends can knock on your door)
-          p.home = typeof m.hm === 'string' && /^h\d+\.\d+\.\d\.\d+$/.test(m.hm) ? m.hm : null;
+          p.home = typeof m.hm === 'string' && /^h-?\d{1,6}_-?\d{1,6}$/.test(m.hm) ? m.hm : null;
         }
         if (Array.isArray(m.b)) for (const b of m.b) {
           if (owns(b[0]) && b[0] !== p.id) {
@@ -708,35 +711,40 @@ wss.on('connection', (ws) => {
         const state = (extra = {}) => ({ t: 'jobState', active: !!p.shift, ...(p.shift ? { job: p.shift.job, stops: p.shift.stops, i: p.shift.i, earned: p.shift.earned } : {}), ...extra });
         if (m.a === 'quit') { p.shift = null; return sendMe(state()); }
         if (m.a === 'start') {
-          const J = JOBS[m.job]; if (!J) return;
+          const J = JOBS[m.job]; if (!J || p.jobLoading) return;
+          p.jobLoading = true;
+          (async () => { try { await RW.ready; await RW.map.around(st[0], st[2], 1700);
+          const { workplaceOf, kerbOf, placesNear, LANDMARK_PLACES, randomHouseNear, randomShopNear } = RW;
           const wp = workplaceOf(J.id, st[0], st[2]);
           if (!wp || Math.min(Math.hypot(st[0] - wp.x, st[2] - wp.z), Math.hypot(st[0] - kerbOf(wp).x, st[2] - kerbOf(wp).z)) > 35) return sendMe({ t: 'jobState', err: `Go to ${wp?.name || 'your workplace'} to start a shift` });
           const stops = []; let at = { x: wp.x, z: wp.z };
-          const stop = (h, kind, label, icon, base, per) => { const k = kerbOf(h), d = Math.hypot(h.x - at.x, h.z - at.z); at = h; return { x: h.x, z: h.z, kx: k.x, kz: k.z, side: h.side, kind, label, icon, address: h.address, district: h.district, pay: kind === 'pickup' ? 0 : Math.round(base + d / per) }; };
-          if (J.id === 'delivery') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 3, 16); if (h) stops.push(stop(h, 'drop', `Parcel for ${h.address}`, '📦', 16, 110)); }
-          else if (J.id === 'postie') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 1, 4); if (h) stops.push(stop(h, 'drop', `Letters for ${h.address}`, '✉️', 12, 45)); }
+          const stop = (h, kind, label, icon, base, per) => { const k = kerbOf(h), d = Math.hypot(h.x - at.x, h.z - at.z); at = h; return { x: h.x, z: h.z, kx: k.x, kz: k.z, side: 0, kind, label, icon, address: h.address, district: h.district, pay: kind === 'pickup' ? 0 : Math.round(base + d / per) }; };
+          if (J.id === 'delivery') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 300, 1500); if (h) stops.push(stop(h, 'drop', `Parcel for ${h.address}`, '📦', 16, 110)); }
+          else if (J.id === 'postie') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(at.x, at.z, 60, 380); if (h) stops.push(stop(h, 'drop', `Letters for ${h.address}`, '✉️', 12, 45)); }
           else if (J.id === 'taxi') for (let n = 0; n < J.stops; n++) {
-            const a = randomShopNear(at.x, at.z, 2, 9); if (!a) continue; const who = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Zara'][Math.floor(Math.random() * 10)];
+            const a = randomShopNear(at.x, at.z, 200, 900); if (!a) continue; const who = ['Amara', 'Oliver', 'Priya', 'George', 'Mei', 'Kwame', 'Sophie', 'Ravi', 'Isla', 'Zara'][Math.floor(Math.random() * 10)];
             stops.push(stop(a, 'pickup', `Pick up ${who} outside ${a.name}`, '🙋', 0, 1));
-            const b = randomShopNear(a.x, a.z, 8, 26); if (b) stops.push(stop(b, 'drop', `Drop ${who} at ${b.name}`, '🚕', 18, 85));
+            const b = randomShopNear(a.x, a.z, 700, 1600); if (b) stops.push(stop(b, 'drop', `Drop ${who} at ${b.name}`, '🚕', 18, 85));
           }
-          else if (J.id === 'bus') for (let n = 0; n < J.stops; n++) { const s2 = randomShopNear(at.x, at.z, 3, 7); if (s2) stops.push(stop(s2, 'drop', `Bus stop outside ${s2.name}`, '🚏', 10, 100)); }
-          else if (J.id === 'pizza') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(wp.x, wp.z, 2, 9); if (h) stops.push(stop(h, 'drop', `Pizza for ${h.address}`, '🍕', 14, 90)); }
-          else if (J.id === 'barista') for (let n = 0, t = 0; n < J.stops && t < 30; t++) { const s2 = randomShopNear(wp.x, wp.z, 1, 3); if (s2 && s2.id !== wp.id && !stops.some(q => q.label.endsWith(s2.name))) { stops.push(stop(s2, 'drop', `Coffee order for ${s2.name}`, '☕', 10, 40)); at = { x: wp.x, z: wp.z }; n++; } }
-          else if (J.id === 'tour') { const sights = LANDMARK_PLACES.filter(p => p.cat === 'landmark' && p.id !== wp.id).sort(() => Math.random() - 0.5); for (const s2 of sights.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Show your tourists ${s2.name}`, '📸', 22, 120)); }
-          else if (J.id === 'tech') { const cs = placesNear(wp.x, wp.z, 'supercharger', 7, 40).slice(1).sort(() => Math.random() - 0.5); for (const s2 of cs.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Fix the stalls at ${s2.name}`, '🔧', 20, 110)); }
+          else if (J.id === 'bus') for (let n = 0; n < J.stops; n++) { const s2 = randomShopNear(at.x, at.z, 300, 700); if (s2) stops.push(stop(s2, 'drop', `Bus stop outside ${s2.name}`, '🚏', 10, 100)); }
+          else if (J.id === 'pizza') for (let n = 0; n < J.stops; n++) { const h = randomHouseNear(wp.x, wp.z, 200, 900); if (h) stops.push(stop(h, 'drop', `Pizza for ${h.address}`, '🍕', 14, 90)); }
+          else if (J.id === 'barista') for (let n = 0, t = 0; n < J.stops && t < 30; t++) { const s2 = randomShopNear(wp.x, wp.z, 60, 300); if (s2 && s2.id !== wp.id && !stops.some(q => q.label.endsWith(s2.name))) { stops.push(stop(s2, 'drop', `Coffee order for ${s2.name}`, '☕', 10, 40)); at = { x: wp.x, z: wp.z }; n++; } }
+          else if (J.id === 'tour') { const sights = LANDMARK_PLACES.filter(q => q.id !== wp.id && Math.hypot(q.x - wp.x, q.z - wp.z) < 9000).sort(() => Math.random() - 0.5); for (const s2 of sights.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Show your tourists ${s2.name}`, '📸', 22, 120)); }
+          else if (J.id === 'tech') { const cs = placesNear(wp.x, wp.z, 'supercharger', 7, 14).slice(1).sort(() => Math.random() - 0.5); for (const s2 of cs.slice(0, J.stops)) stops.push(stop(s2, 'drop', `Fix the stalls at ${s2.name}`, '🔧', 20, 110)); }
           else if (J.id === 'dogs') {
-            const h = randomHouseNear(wp.x, wp.z, 1, 4), dog = ['Biscuit', 'Pepper', 'Luna', 'Max', 'Bramble', 'Rocket', 'Daisy', 'Teddy'][Math.floor(Math.random() * 8)];
+            const h = randomHouseNear(wp.x, wp.z, 60, 380), dog = ['Biscuit', 'Pepper', 'Luna', 'Max', 'Bramble', 'Rocket', 'Daisy', 'Teddy'][Math.floor(Math.random() * 8)];
             if (h) { stops.push(stop(h, 'pickup', `Collect ${dog} from ${h.address}`, '🐕', 0, 1)); stops.push(stop(wp, 'drop', `Walk ${dog} to ${wp.name}`, '🌳', 16, 40)); stops.push(stop(h, 'drop', `Take ${dog} home to ${h.address}`, '🏠', 14, 40)); }
           }
           else if (J.id === 'office') {
             // tasks at your desk in the office tower: each one is a stop at the building, and takes a while
             const k = kerbOf(wp), tasks = OFFICE_TASKS.slice().sort(() => Math.random() - 0.5).slice(0, J.stops);
-            for (const [task, icon, label] of tasks) stops.push({ x: wp.x, z: wp.z, kx: k.x, kz: k.z, side: wp.side, kind: 'task', task, label, icon, address: wp.address, district: '', pay: 18 + Math.floor(Math.random() * 10), office: wp.id });
+            for (const [task, icon, label] of tasks) stops.push({ x: wp.x, z: wp.z, kx: k.x, kz: k.z, side: 0, kind: 'task', task, label, icon, address: wp.address, district: '', pay: 18 + Math.floor(Math.random() * 10), office: wp.id });
           }
           if (!stops.length) return sendMe({ t: 'jobState', err: 'No work right now. Try again in a moment' });
           p.shift = { job: J.id, stops, i: 0, earned: 0, at: now(), from: [st[0], st[2]] };
           return sendMe(state());
+          } catch (e) { console.error('job start', e); sendMe({ t: 'jobState', err: 'Could not load the map for this job. Try again' }); } finally { p.jobLoading = false; if (RW.map.tiles.size > 80) RW.map.prune([...room.players.values()].filter(q => q.state).map(q => ({ x: q.state[0], z: q.state[2] })), 6000); } })();
+          return;
         }
         if (m.a === 'arrive') {
           const s = p.shift; if (!s) return;

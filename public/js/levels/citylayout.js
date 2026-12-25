@@ -326,6 +326,8 @@ export const SHOP_ITEMS = {
   toys: [['kite', 'Kite', 8, null], ['teddy', 'Teddy bear', 10, null], ['rccar', 'Remote-control car', 20, null]],
   icecream: [['cone', 'Ice cream cone', 4, 'run'], ['sundae', 'Sundae', 8, 'run']],
   arcade: [['tokens', 'Arcade tokens', 5, null]],
+  pub: [['lemonade', 'Lemonade', 3, 'run'], ['crisps', 'Packet of crisps', 2, null], ['roast', 'Sunday roast', 14, 'run']],
+  restaurant: [['main', 'Main course', 14, 'run'], ['pudding', 'Sticky toffee pudding', 6, 'run'], ['juice', 'Fresh orange juice', 4, 'run']],
   service: [['tow', 'Tow to the nearest Supercharger', 5, 'tow']],   // when your battery runs out
 };
 

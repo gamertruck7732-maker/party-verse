@@ -219,3 +219,16 @@ tools/
 - **Office work** — get a job as an office worker at a company tower: check in, take the lift, sit at a free desk and do tasks on the computer (emails, reports, bug fixes, client calls, logos, meetings). Your manager checks each one before you're paid.
 - **New lobby** — the room lobby is now a City Drive plaza: a glass showroom with a car on a turntable, Superchargers, a London bus and phone box, a container climb to a rooftop billboard, and a skyline all round. Rooms made from City Drive start set to City Drive.
 - **Tour on the homepage** — the City Drive tour video plays on the PARTYVERSE homepage and the City Drive site, with chapter buttons to jump to each feature.
+
+## City Drive on the real map
+- **The real London, out to Reading.** The city is built from OpenStreetMap vector tiles (served free by OpenFreeMap), streamed in as you move:
+  real streets with their names and road numbers, buildings at their real heights, parks, the Thames, shops, pubs, cafés, house numbers and charging points.
+  - `public/js/real/geo.js` metres from Trafalgar Square; `mvt.js` a small tile decoder; `tiledata.js` turns a tile into roads, buildings, areas and places;
+    `tilemesh.js` builds the 3D city (in a worker, `tileworker.js`); `realmap.js` joins tiles into one road network with A* routes and turn-by-turn steps;
+    `compat.js` answers the game's questions (places, homes, kerbs, traffic lights, speed cameras, Tube, search, jobs); `maprender.js` draws the phone map and minimap;
+    `world.js` is the one shared map (workers in the browser, direct fetches on the server); `levels/realcity.js` is the City Drive level.
+  - `public/data/gazetteer.json` is baked once: towns, suburbs and stations from London to Reading, landmarks pinned to the map, and a pool of real addresses for homes.
+- Real Tesla Superchargers charge fast; other public chargers charge at about half the speed. Battery range is about 27 km.
+- Long trips are planned on the main-roads map (zoom 12), so you don't download every street on the way.
+- Traffic follows the real roads, keeps left, keeps to the limits and stops at red lights at real junctions.
+- Jobs pick real places on the server: real cafés, post offices, parcel lockers, pubs and house numbers.

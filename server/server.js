@@ -36,7 +36,7 @@ const BOT_NAMES = ['Wobbles', 'Jellybean', 'Sprocket', 'Noodle', 'Pickles', 'Bub
 
 // ---------------- static file server ----------------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+  '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
 const server = http.createServer((req, res) => {
   let url = decodeURIComponent(req.url.split('?')[0]);
@@ -60,9 +60,22 @@ const server = http.createServer((req, res) => {
   if (url === '/play') url = '/play.html';
   const file = path.normalize(path.join(base, url));
   if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
+  if (file.endsWith('.mp4')) {
+    // videos stream with range requests, so they can seek and play on iPhone
+    return fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) { res.writeHead(404); return res.end('Not found'); }
+      const head = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin' };
+      const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+      if (!m) { res.writeHead(200, { ...head, 'Content-Length': st.size }); return fs.createReadStream(file).pipe(res); }
+      let start = m[1] === '' ? Math.max(0, st.size - +m[2]) : +m[1], end = m[1] !== '' && m[2] !== '' ? Math.min(+m[2], st.size - 1) : st.size - 1;
+      if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
+      fs.createReadStream(file, { start, end }).pipe(res);
+    });
+  }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    const cache = file.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : file.endsWith('.webp') ? 'public, max-age=86400' : 'no-cache';   // fonts never change
+    const cache = file.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : /\.(webp|jpg)$/.test(file) ? 'public, max-age=86400' : 'no-cache';   // fonts never change
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(data);
   });
@@ -557,7 +570,7 @@ wss.on('connection', (ws) => {
       case 'create': {
         if (social.overLimit(p)) return sendMe({ t: 'error', text: "Today's play time is used up. Ask a parent for more time." });
         if (room) room.remove(p);
-        new Room(false).add(p);
+        { const nr = new Room(false); if (MODES[m.playlist] || GAMES[m.playlist]) nr.playlist = m.playlist; nr.add(p); }
         break;
       }
       case 'join': {

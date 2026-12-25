@@ -148,7 +148,7 @@ function buildMenu() {
   };
   const go = (msg) => () => { initAudio(); sfx.click(); sendHello(); net.send(msg); };
   $('btnQuick').onclick = () => go({ t: 'quick', mode: G.quickMode })();
-  $('btnCreate').onclick = go({ t: 'create' });
+  $('btnCreate').onclick = () => go({ t: 'create', playlist: G.quickMode === 'drive' ? 'citydrive' : G.quickMode })();
   $('btnJoin').onclick = () => { const code = $('codeInput').value.trim().toUpperCase(); if (code.length === 4) go({ t: 'join', code })(); else toast('Enter a 4-letter room code'); };
   $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
   const qs = new URLSearchParams(location.search).get('room');
@@ -482,6 +482,10 @@ function renderLobby() {
   show('hostControls', isHost() && !r.public && r.state === 'lobby');
   $('playlist').value = r.playlist;
   $('fillBots').checked = r.fillBots;
+  const city = r.playlist === 'citydrive';
+  document.body.classList.toggle('room-city', city);
+  $('btnStart').querySelector('span').textContent = city ? '🚗 Drive into the city' : 'Start';
+  show('lobbyCity', city && r.state === 'lobby');
 }
 function lobbyStatusText() {
   const r = G.room;
@@ -491,6 +495,7 @@ function lobbyStatusText() {
     if (r.autoStartAt) return `Show starts in ${Math.max(0, Math.ceil((r.autoStartAt - net.serverNow()) / 1000))}s`;
     return 'Waiting for players…';
   }
+  if (r.playlist === 'citydrive') return isHost() ? 'Wait for your friends to join, then head into the city together.' : 'Waiting for the host to head into the city…';
   return isHost() ? "You're the host. Pick a mode or a single game, then press Start." : 'Waiting for the host to start…';
 }
 

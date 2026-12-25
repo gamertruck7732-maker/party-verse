@@ -1030,3 +1030,8 @@ body.touch .lf-nav { width: min(320px, calc(100vw - 120px)); }
 .wk-prev { height: 120px; border-radius: 14px; background: #fff; color: #222; display: grid; place-items: center; text-align: center; font-size: 13px; }
 .wk-prev b { display: block; color: #222; }
 .wk-notes { margin: 8px 0 0; padding-left: 18px; }
+/* lobby when the room is going to City Drive */
+.lobby-city { margin: 4px 0 10px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 210, 0, .08); border: 1px solid rgba(255, 210, 0, .25); font-size: 13.5px; line-height: 1.5; }
+.lobby-city p { margin: 0 0 6px; opacity: .85; }
+.lobby-city ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+body.room-city #btnStart { background: linear-gradient(135deg, #ffd200, #ff9f1c); color: #1a1200; }

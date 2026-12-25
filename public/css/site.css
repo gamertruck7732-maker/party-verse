@@ -220,3 +220,13 @@ details a { color: var(--a1); }
 .foot nav a { color: var(--ink-2); text-decoration: none; }
 .foot nav a:hover { color: var(--ink); }
 @media (max-width: 640px) { .foot { flex-direction: column; text-align: center; } .foot nav { justify-content: center; } }
+
+/* City Drive tour video */
+.tour .tour-player { margin-top: 34px; border-radius: 22px; overflow: hidden; background: #000; box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .7); border: 1px solid rgba(255, 255, 255, .08); aspect-ratio: 16 / 9; }
+.tour video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tour-chapters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.tour-chapters button { font: inherit; font-size: 14px; display: inline-flex; gap: 8px; align-items: center; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); color: inherit; cursor: pointer; }
+.tour-chapters button span { font-variant-numeric: tabular-nums; opacity: .6; }
+.tour-chapters button:hover, .tour-chapters button:focus-visible { background: rgba(255, 255, 255, .1); outline: none; border-color: rgba(255, 255, 255, .4); }
+.tour-chapters button.on { background: #ffd200; color: #1a1200; border-color: #ffd200; }
+.tour-chapters button.on span { opacity: .75; }

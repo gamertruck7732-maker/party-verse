@@ -669,11 +669,17 @@ export class Life {
       let best = null; for (const s of I.I.spots) { const d = Math.hypot(s.x - lx, s.z - lz); if (d < s.r && (!best || d < best.d)) best = { ...s, d }; }
       this.$('lfStreet').textContent = `Inside ${I.p.name}`;
       if (this.sitting) best = { act: 'stand', icon: '🧍', label: this.sitting.lie ? 'Get up' : 'Stand up', d: 0 };
+      // office work: sit at a free desk on a floor of your company's building
+      const sh = this.shift, cur = sh?.stops[sh.i];
+      if (cur?.kind === 'task' && cur.office?.startsWith(`b${I.p.i}.${I.p.j}.`)) {
+        if (I.I.kind === 'officefloor' && this.sitting) best = { act: 'work', icon: cur.icon, label: cur.label, d: 0, task: cur.task };
+        else if (!best && (!this.workHint || performance.now() - this.workHint > 9000)) { this.workHint = performance.now(); this.toast(I.I.kind === 'officefloor' ? '💼 Sit at a free desk to start work' : '💼 Take the lift up to your desk', 2600); }
+      }
       if (best?.act === 'pay') { const n = this.basket?.length || 0; best = { ...best, label: n ? `Pay for ${n} ${n === 1 ? 'thing' : 'things'} (${this.basket.reduce((a, b) => a + b.price, 0)} 🪙)` : 'Pay at the till (your basket is empty)' }; }
       for (const st of I.I.staff) if (!st.said && Math.hypot(st.x - lx, st.z - lz) < 4.5) { st.said = true; const G2 = { cafe: 'Hiya! What can I get you?', food: 'Hello! Eat in or take away?', pub: 'Evening! What are you having?', supermarket: 'Morning! Need a hand finding anything?', clothes: 'Hi there, shout if you want a different size', cardealer: 'Welcome in! Fancy a test drive?', corporate: `Good morning, welcome to ${I.p.company || 'the office'}. Who are you here to see?`, flats: 'Morning! Visiting someone?', arcade: 'Prizes at the counter when you\u2019re done!', cinema: 'Tickets and snacks here!', jobcentre: 'Looking for work? Take a seat', office: 'Here for a shift?', books: 'Let me know if you\u2019re after anything in particular' }; this.toast(`💬 "${G2[I.I.kind] || 'Hello! Let me know if you need anything'}"`, 2600); }
       this.near = best ? { inSpot: true, ...best, name: best.label } : null;
       this.show('lfPrompt', !!best);
-      if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = { exit: 'Go out', sit: 'Sit', stand: 'Stand', pick: 'Pick up', fridge: 'Open', pay: 'Pay', lights: 'Switch', tv: 'Switch', arcade: 'Play', brew: 'Make', avatar: 'Try on', cook: 'Cook', rest: 'Lie down' }[best.act] || 'Go'; }
+      if (best) { this.$('lfPromptText').textContent = `${best.icon} ${best.label}`; this.$('lfPromptBtn').textContent = { exit: 'Go out', work: 'Work', sit: 'Sit', stand: 'Stand', pick: 'Pick up', fridge: 'Open', pay: 'Pay', lights: 'Switch', tv: 'Switch', arcade: 'Play', brew: 'Make', avatar: 'Try on', cook: 'Cook', rest: 'Lie down' }[best.act] || 'Go'; }
       return;
     }
     if (this.remote) { this.near = null; this.show('lfPrompt', false); return; }
@@ -874,13 +880,15 @@ export class Life {
     el.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { const a = b.dataset.j; if (a === 'go') { this.setDest(C.workplaceOf(J.id, P.x, P.z)); this.show('phone', false); } else if (a === 'tut') { this.show('phone', false); this.jobTutorial(J.id, true); } else if (a === 'start') { this.net.send({ t: 'job', a: 'start', job: J.id }); this.show('phone', false); } else this.net.send({ t: 'job', a: 'quit' }); });
   }
   onJob(m) {
+    if (m.wait) { this.toast(`🧐 ${m.err} (${m.wait}s)`, 2200); clearTimeout(this.workT); this.workT = setTimeout(() => this.net.send({ t: 'job', a: 'arrive' }), m.wait * 1000 + 300); return; }
     if (m.err) { this.toast(m.err, 3000); return; }
     if (m.paid) { this.toast(`💷 +${m.paid} 🪙 ${m.label || ''}`, 2600); this.sfx.coin?.(); }
     this.shift = m.active ? m : null;
     if (m.done) { this.toast(`✅ Shift complete! You earned ${m.earned} 🪙 today.`, 4200); this.sfx.win?.(); this.clearRoute(true); }
     if (this.shift) {
       const st = this.shift.stops[this.shift.i];
-      this.setDest({ x: st.x, z: st.z, side: st.side, name: st.label, icon: st.icon, address: st.address, district: st.district, job: true });
+      if (st.kind === 'task') { if (!this.inside) this.setDest({ x: st.x, z: st.z, side: st.side, name: `${C.JOBS.office.icon} Your office`, icon: '🏢', address: st.address, job: true }); else this.clearRoute(true); if (m.paid) this.toast(`${st.icon} Next: ${st.label}`, 2400); }
+      else this.setDest({ x: st.x, z: st.z, side: st.side, name: st.label, icon: st.icon, address: st.address, district: st.district, job: true });
       if (this.shift.i === 0 && !m.paid) { this.toast(`${C.JOBS[this.shift.job].icon} Shift started: ${st.label}`, 3600); this.jobTutorial(this.shift.job); }
       this.passenger(st.kind === 'pickup' && this.shift.job === 'taxi' ? st : null);
       this.dog(this.shift.job === 'dogs' && this.shift.i >= 1);
@@ -1832,6 +1840,50 @@ export class Life {
     if (now) return done();
     this.fade(done);
   }
+  // ---------- office work: a little screen for each task ----------
+  openWork(task) {
+    const T = C.OFFICE_TASKS.find(t => t[0] === task) || C.OFFICE_TASKS[0], co = this.inside?.p.company || 'the company';
+    let m = this.$('workModal');
+    if (!m) { m = document.createElement('div'); m.id = 'workModal'; m.className = 'modal'; m.innerHTML = `<div class="card work-card" role="dialog" aria-modal="true" aria-labelledby="wkTitle"><button class="close" id="wkClose" aria-label="Close">✕</button><h2 id="wkTitle"></h2><p class="hint" id="wkSub"></p><div id="wkBody"></div><div class="wk-bar"><i id="wkBar"></i></div><button class="btn primary" id="wkDone" disabled>Hand it in</button></div>`; document.body.appendChild(m); m.querySelector('#wkClose').onclick = () => m.classList.add('hidden'); }
+    m.classList.remove('hidden');
+    const $ = (id) => m.querySelector('#' + id), body = $('wkBody'), done = $('wkDone');
+    $('wkTitle').textContent = `${T[1]} ${T[2]}`; $('wkSub').textContent = `${co} · take your time, your manager checks it`;
+    let prog = 0; const set = (v) => { prog = Math.min(1, v); $('wkBar').style.width = `${Math.round(prog * 100)}%`; done.disabled = prog < 1; if (prog >= 1) done.focus(); };
+    set(0);
+    done.onclick = () => { m.classList.add('hidden'); this.sfx.coin?.(); this.toast('📤 Sent to your manager', 1600); this.net.send({ t: 'job', a: 'arrive' }); };
+    const typing = (el, n, cb) => { let k = 0; el.textContent = ''; const txt = 'Thanks for getting in touch. I\u2019ve looked into this and it\u2019s all sorted now. Best wishes'; const iv = setInterval(() => { k += 3; el.textContent = txt.slice(0, k); if (k >= txt.length) { clearInterval(iv); cb(); } }, 60); };
+    if (task === 'emails') {
+      const mails = [['Sam (Finance)', 'Invoices for March'], ['Priya', 'Lunch on Friday?'], ['Client: Acme Ltd', 'Delivery date'], ['IT Helpdesk', 'Password reset'], ['Boss', 'Quick question']];
+      body.innerHTML = `<ul class="wk-mail">${mails.map((x, i) => `<li><span><b>${x[0]}</b><small>${x[1]}</small></span><button class="btn" data-i="${i}">Reply</button><em class="wk-type" id="wkT${i}"></em></li>`).join('')}</ul>`;
+      let left = mails.length;
+      body.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { b.disabled = true; b.textContent = 'Typing…'; typing(body.querySelector('#wkT' + b.dataset.i), 0, () => { b.textContent = 'Sent ✓'; left--; set(1 - left / mails.length); }); });
+    } else if (task === 'report') {
+      body.innerHTML = `<p>Tap <b>Type</b> (or press any key) to write the report.</p><pre class="wk-doc" id="wkDoc"></pre><button class="btn" id="wkType">⌨️ Type</button>`;
+      const txt = 'SALES REPORT\nSales this quarter went up by 12%, thanks to the new\nelectric scooters. The north office did best. Next quarter we plan to\nopen two more shops and hire a new team in Camden.';
+      let k = 0; const step = () => { k = Math.min(txt.length, k + 6); $('wkDoc').textContent = txt.slice(0, k); set(k / txt.length); };
+      $('wkType').onclick = step; m.onkeydown = (e) => { if (e.key.length === 1) step(); };
+    } else if (task === 'bug') {
+      const lines = ['function addPoints(score, points) {', '  if (points < 0) return score;', '  let total = score + points;', '  if (total = 100) celebrate();', '  return total;', '}'];
+      body.innerHTML = `<p>One line has a bug. Tap it to fix it.</p><pre class="wk-code">${lines.map((l, i) => `<button data-l="${i}">${esc(l)}</button>`).join('')}</pre><p class="hint" id="wkMsg"></p>`;
+      body.querySelectorAll('[data-l]').forEach(b => b.onclick = () => {
+        if (+b.dataset.l === 3) { b.textContent = '  if (total === 100) celebrate();'; b.classList.add('ok'); $('wkMsg').textContent = 'Fixed! Running the tests…'; let t = 0; const iv = setInterval(() => { t += 0.1; set(t); if (t >= 1) { clearInterval(iv); $('wkMsg').textContent = '✅ All 24 tests pass'; } }, 300); }
+        else { b.classList.add('no'); $('wkMsg').textContent = 'That line looks fine. Look for a single = where it should check ==='; }
+      });
+    } else if (task === 'call') {
+      const Q = [['"Hi, when will my order arrive?"', ['By Thursday', 'Never!', 'Ask someone else']], ['"Can I change the colour to blue?"', ['Of course, no problem', 'No', 'Why blue?']], ['"Thanks, you\u2019ve been really helpful!"', ['You\u2019re welcome, have a lovely day', 'Bye', '…']]];
+      let q = 0; const show = () => { if (q >= Q.length) { body.innerHTML = '<p>📞 Call ended. The client was very happy.</p>'; return; } body.innerHTML = `<p class="wk-q">${Q[q][0]}</p><div class="wk-opts">${Q[q][1].map((o, i) => `<button class="btn" data-o="${i}">${o}</button>`).join('')}</div>`; body.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { if (+b.dataset.o === 0) { q++; set(q / Q.length); show(); } else { b.disabled = true; this.toast('📞 Hmm, maybe be a bit friendlier', 1600); } }); };
+      show();
+    } else if (task === 'logo') {
+      const pick = { shape: null, colour: null, word: null };
+      body.innerHTML = `<div class="wk-logo"><div class="wk-prev" id="wkPrev">?</div><div><p>Shape</p><div class="wk-opts">${['●', '■', '▲', '★'].map(x => `<button class="btn" data-k="shape" data-v="${x}">${x}</button>`).join('')}</div><p>Colour</p><div class="wk-opts">${['#e63946', '#2a9d8f', '#3a6ff7', '#f4a261'].map(x => `<button class="btn sw" data-k="colour" data-v="${x}" style="background:${x}" aria-label="colour ${x}"></button>`).join('')}</div><p>Name</p><div class="wk-opts">${[co.split(',')[0], 'Bolt', 'Zing'].map(x => `<button class="btn" data-k="word" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div></div></div>`;
+      body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { pick[b.dataset.k] = b.dataset.v; const p2 = $('wkPrev'); p2.innerHTML = `<span style="color:${pick.colour || '#555'};font-size:48px">${pick.shape || '?'}</span><b>${esc(pick.word || '')}</b>`; set(Object.values(pick).filter(Boolean).length / 3); });
+    } else {
+      body.innerHTML = `<p>🗓️ The meeting is about next month's plans. Nod along and take notes.</p><div class="wk-opts"><button class="btn" id="wkNod">🙂 Nod</button><button class="btn" id="wkNote">📝 Take a note</button></div><ul class="wk-notes" id="wkNotes"></ul>`;
+      const notes = ['New office plants', 'Team lunch on Friday', 'Launch date: next month', 'Hire two more people', 'Fix the coffee machine'];
+      let n = 0; const tick = () => { n++; set(n / 8); };
+      $('wkNod').onclick = tick; $('wkNote').onclick = () => { $('wkNotes').insertAdjacentHTML('beforeend', `<li>${notes[n % notes.length]}</li>`); tick(); };
+    }
+  }
   // offices: ride the lift between the lobby and a floor of desks (and back)
   changeFloor() {
     const I = this.inside; if (!I) return;
@@ -1924,6 +1976,7 @@ export class Life {
     if (s.act === 'exit') return this.goOut();
     if (s.act === 'menu') return this.enter(p);
     if (s.act === 'stand') return this.standUp();
+    if (s.act === 'work') return this.openWork(s.task);
     if (s.act === 'lift') return this.changeFloor();
     if (s.act === 'reception') return this.toast(`💬 "Here's a visitor pass for ${p.company}. Take the lift up to any floor!"`, 3000);
     if (s.act === 'meeting') { this.sitDown({ ...s, seat: { x: s.x + 0.6, z: s.z + 1.3, ry: 0, y: 0.48 } }); return this.toast(['🗓️ "Right, next slide please…"', '🗓️ "Let\u2019s take that offline."', '🗓️ "Can everyone see my screen?"'][Math.floor(Math.random() * 3)], 2600); }

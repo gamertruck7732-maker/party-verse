@@ -434,6 +434,21 @@ export function buildingDoorNear(x, z, r = 4) {
   }
   return best;
 }
+// the nearest office tower's front door (for office work)
+export function officeNear(x, z) {
+  const ci = cellOf(x), cj = cellOf(z);
+  for (let r = 0; r < 24; r++) {
+    let best = null;
+    for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+      const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= N || j >= N || kindAt(i, j) !== K.TOWER) continue;
+      const x0 = blockLo(i), x1 = blockHi(i), z0 = blockLo(j), z1 = blockHi(j), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      for (const [dx, dz] of [[mx, z0 + 1.6], [x1 - 1.6, mz], [mx, z1 - 1.6], [x0 + 1.6, mz]]) { const d = buildingDoorNear(dx, dz, 0.5); const q = d && Math.hypot(d.x - x, d.z - z); if (d && (!best || q < best.q)) best = { ...d, q }; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
 // the house whose front door is nearest (on a street of terraced houses), within r metres
 export function houseDoorNear(x, z, r = 3.5) {
   const i = cellOf(x), j = cellOf(z); let best = null;
@@ -507,12 +522,16 @@ export const JOBS = {
   tour: { id: 'tour', icon: '📸', name: 'Tour guide', where: 'landmark', desc: 'Start at any sight and drive your tourists round three more of the city\u2019s landmarks.', stops: 3 },
   tech: { id: 'tech', icon: '🔧', name: 'Supercharger engineer', shop: 'supercharger', desc: 'Drive between Superchargers and fix the stalls that have stopped working.', stops: 3 },
   dogs: { id: 'dogs', icon: '🐕', name: 'Dog walker', where: 'park', foot: true, desc: 'Collect a dog from its owner, walk it to the park and bring it home again.', stops: 3 },
+  office: { id: 'office', icon: '💼', name: 'Office worker', where: 'office', foot: true, desc: 'Work for a company in an office tower: check in, take the lift to your desk and get through your tasks.', stops: 4 },
 };
+// the tasks an office shift is made of (the work screen for each is drawn by the game)
+export const OFFICE_TASKS = [['emails', '📧', 'Answer your emails'], ['report', '📊', 'Type up the sales report'], ['bug', '💻', 'Fix a bug in the app'], ['call', '📞', 'Take a call from a client'], ['logo', '🎨', 'Design a new logo'], ['meeting', '🗓️', 'Sit in on the team meeting']];
 const near = (list, x, z) => list.filter(Boolean).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
 export function workplaceOf(job, x, z) {
   const J = JOBS[job]; if (!J) return null;
   if (J.shop) return placesNear(x, z, J.shop, 1, 60)[0] || null;
   if (J.where === 'park') return near(PARK_PLACES, x, z);
+  if (J.where === 'office') return officeNear(x, z);
   return near(LANDMARK_PLACES.filter(p => p.cat === J.where), x, z);
 }
 // a random house within r blocks of a point (server picks stops with Math.random)

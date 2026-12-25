@@ -1008,3 +1008,25 @@ body.touch .lf-nav { width: min(320px, calc(100vw - 120px)); }
 .lf-nav .nv-main { flex-direction: row; }
 .lf-nav .nv-then { flex-direction: row; justify-content: flex-start; }
 .lf-nav .nv-then svg { flex: none; }
+/* office work screen */
+.work-card { max-width: 520px; width: min(94vw, 520px); }
+.wk-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .1); margin: 14px 0 12px; overflow: hidden; }
+.wk-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #5b8cff, #2ee59d); transition: width .25s; }
+#wkDone { width: 100%; }
+.wk-mail { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.wk-mail li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+.wk-mail small { display: block; opacity: .7; font-size: 12px; }
+.wk-type { grid-column: 1 / -1; font-style: normal; font-size: 12px; opacity: .8; }
+.wk-type:empty { display: none; }
+.wk-doc { min-height: 110px; padding: 10px; border-radius: 10px; background: #fff; color: #222; font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
+.wk-code { display: grid; gap: 2px; padding: 8px; border-radius: 10px; background: #0e1117; margin: 0; }
+.wk-code button { all: unset; cursor: pointer; padding: 3px 6px; border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; color: #d7e3f4; white-space: pre; }
+.wk-code button:hover, .wk-code button:focus-visible { background: rgba(91, 140, 255, .2); }
+.wk-code button.ok { background: rgba(46, 229, 157, .25); } .wk-code button.no { background: rgba(255, 77, 77, .2); }
+.wk-q { font-size: 17px; font-weight: 700; }
+.wk-opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.wk-opts .sw { width: 38px; height: 34px; padding: 0; }
+.wk-logo { display: grid; grid-template-columns: 120px 1fr; gap: 14px; align-items: start; }
+.wk-prev { height: 120px; border-radius: 14px; background: #fff; color: #222; display: grid; place-items: center; text-align: center; font-size: 13px; }
+.wk-prev b { display: block; color: #222; }
+.wk-notes { margin: 8px 0 0; padding-left: 18px; }

@@ -12,7 +12,7 @@ let social = null;     // created once the websocket server exists
 import * as acct from './accounts.js';
 import { sanitizeAvatar, randomAvatar, abilitiesOf, POWERS, powerOf, REWARDS, GIFT, GUEST_BANK_MAX, QUICK_CHAT } from '../public/js/catalog.js';
 import { COIN_SPOTS } from '../public/js/levels/coinspots.js';
-import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS, placesNear, LANDMARK_PLACES, PARK_PLACES } from '../public/js/levels/citylayout.js';
+import { CITY_SPOTS, RING_FROM, RING_COUNT, CITY_SPAWN, spotNear, spotPos, JOBS, workplaceOf, randomHouseNear, randomShopNear, kerbOf, SHOP_ITEMS, placesNear, LANDMARK_PLACES, PARK_PLACES, OFFICE_TASKS } from '../public/js/levels/citylayout.js';
 // games with server-placed pickups: where they can appear, how many at once, how close you must be
 const PICKUPS = {
   coinrush: { spots: COIN_SPOTS, n: 14, near: 4, value: () => Math.random() < 0.12 ? 5 : 1 },
@@ -716,6 +716,11 @@ wss.on('connection', (ws) => {
             const h = randomHouseNear(wp.x, wp.z, 1, 4), dog = ['Biscuit', 'Pepper', 'Luna', 'Max', 'Bramble', 'Rocket', 'Daisy', 'Teddy'][Math.floor(Math.random() * 8)];
             if (h) { stops.push(stop(h, 'pickup', `Collect ${dog} from ${h.address}`, '🐕', 0, 1)); stops.push(stop(wp, 'drop', `Walk ${dog} to ${wp.name}`, '🌳', 16, 40)); stops.push(stop(h, 'drop', `Take ${dog} home to ${h.address}`, '🏠', 14, 40)); }
           }
+          else if (J.id === 'office') {
+            // tasks at your desk in the office tower: each one is a stop at the building, and takes a while
+            const k = kerbOf(wp), tasks = OFFICE_TASKS.slice().sort(() => Math.random() - 0.5).slice(0, J.stops);
+            for (const [task, icon, label] of tasks) stops.push({ x: wp.x, z: wp.z, kx: k.x, kz: k.z, side: wp.side, kind: 'task', task, label, icon, address: wp.address, district: '', pay: 18 + Math.floor(Math.random() * 10), office: wp.id });
+          }
           if (!stops.length) return sendMe({ t: 'jobState', err: 'No work right now. Try again in a moment' });
           p.shift = { job: J.id, stops, i: 0, earned: 0, at: now(), from: [st[0], st[2]] };
           return sendMe(state());
@@ -726,6 +731,7 @@ wss.on('connection', (ws) => {
           if (JOBS[s.job].foot && (st[4] & 64)) return sendMe({ t: 'jobState', err: `${JOBS[s.job].name}s work on foot. Get out of the car (E)`, active: true, job: s.job, stops: s.stops, i: s.i, earned: s.earned });
           const far = Math.hypot(cur.x - s.from[0], cur.z - s.from[1]);
           if (now() - s.at < far / 48 * 1000) return;                                       // faster than any car could get there
+          if (cur.kind === 'task' && now() - s.at < 18000) return sendMe(state({ wait: Math.ceil((18000 - (now() - s.at)) / 1000), err: 'Your manager is checking your work…' }));
           s.i++; s.at = now(); s.from = [st[0], st[2]]; s.earned += cur.pay;
           if (cur.pay) room.pay(p, cur.pay, `${JOBS[s.job].name}: ${cur.label}`);
           if (s.i >= s.stops.length) {

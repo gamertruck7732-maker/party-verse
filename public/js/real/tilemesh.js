@@ -51,7 +51,10 @@ export function pointInPoly(x, z, rings) { if (!pointInRing(x, z, rings[0])) ret
 const onEdge = (a, b) => a < 0.05 && b < 0.05 || a > TILE - 0.05 && b > TILE - 0.05;   // a wall the tile clip made, not a real one
 
 export function meshTile(T) {
-  const B = {}; const bk = (k) => B[k] || (B[k] = new Bucket());
+  const B = {}; let Q = '';   // Q: which quarter of the tile the current road or area belongs to, so far-off quarters can be skipped
+  const bk = (k) => { const key = k.includes('@') ? k : k + Q; return B[key] || (B[key] = new Bucket()); };
+  const quarterOf = (x, z) => '@' + ((x >= TILE / 2 ? 1 : 0) + (z >= TILE / 2 ? 2 : 0));
+  const quarterPts = (p) => { const n = p.length / 2, i = 2 * Math.floor(n / 2); return quarterOf(p[i], p[i + 1]); };
   const boxes = [], trees = [], lamps = [], postboxes = [], shelters = [];
   const R = rnd(T.tx * 73856093 ^ T.ty * 19349663);
   const cx = T.x0 + TILE / 2, cz = T.z0 + TILE / 2, dist = Math.hypot(cx, cz);
@@ -79,7 +82,8 @@ export function meshTile(T) {
   flat(urban ? 'paving' : 'grass', [new Float32Array([0, 0, TILE, 0, TILE, TILE, 0, TILE])], 0, urban ? 3 : 5, urban ? [0.92, 0.91, 0.89] : [0.85, 0.92, 0.8]);
 
   // ---- areas ----
-  for (const a of T.areas) flat(a.k, a.rings, AREA_Y[a.k] ?? 0.02, AREA_UV[a.k] ?? 5);
+  for (const a of T.areas) { Q = quarterPts(a.rings[0]); flat(a.k, a.rings, AREA_Y[a.k] ?? 0.02, AREA_UV[a.k] ?? 5); }
+  Q = '';
 
   // ---- roads ----
   const bridges = [];
@@ -137,6 +141,7 @@ export function meshTile(T) {
   const WHITE = [0.95, 0.95, 0.92], YELLOW = [0.98, 0.78, 0.12], london = dist < 25000;
   const order = [...T.roads].sort((a, b) => (ROAD_Y[a.c] ?? 0.05) - (ROAD_Y[b.c] ?? 0.05));
   for (const r of order) {
+    Q = quarterPts(r.pts);
     const y = ROAD_Y[r.c] ?? 0.05;
     if (!r.drive) { ribbon('paving', r.pts, r.w, y, 3, r.s === 'pedestrian' ? [1, 0.98, 0.94] : r.c === 'pier' ? [0.75, 0.6, 0.45] : [0.88, 0.87, 0.84]); continue; }
     if (!urban && r.c !== 'motorway' && r.c !== 'service') ribbon('paving', r.pts, r.w + 4.4, 0.03, 3, [0.9, 0.89, 0.86]);   // pavements in leafy streets
@@ -172,6 +177,7 @@ export function meshTile(T) {
     }
   }
 
+  Q = '';
   // ---- buildings ----
   const COL = { brickStock: [0.95, 0.92, 0.85], brickRed: [1, 0.95, 0.92], stucco: [1, 1, 0.98], stone: [0.98, 0.96, 0.92], concrete: [0.95, 0.95, 0.95], glass: [1, 1, 1], modern: [1, 1, 1] };
   const GRID = 64, shopGrid = new Map();
@@ -191,6 +197,7 @@ export function meshTile(T) {
     }
     if (shop) T.shopBuilding.push(shop);
     const FL = 3.3, BAY = 3.6, shopTop = shop ? Math.min(b.h, 4.4) : b.mh;
+    const q = '@' + ((mx >= TILE / 2 ? 1 : 0) + (mz >= TILE / 2 ? 2 : 0));   // which quarter of the tile
     for (const ring of b.rings) {
       const n = ring.length / 2; let along = 0;
       for (let i = 0; i < n; i++) {
@@ -199,14 +206,14 @@ export function meshTile(T) {
         if (onEdge(ax, bx) && Math.abs(ax - bx) < 0.05 || onEdge(az, bz) && Math.abs(az - bz) < 0.05) { along += L; continue; }
         const nx = (bz - az) / L, nz = -(bx - ax) / L;
         const u0 = along / BAY, u1 = (along + L) / BAY;
-        if (shop && shopTop > b.mh) wall('shop', ax, az, bx, bz, b.mh, shopTop, along / 4.8, (along + L) / 4.8, 0, 1, nx, nz, [1, 1, 1]);
+        if (shop && shopTop > b.mh) wall('shop' + q, ax, az, bx, bz, b.mh, shopTop, along / 4.8, (along + L) / 4.8, 0, 1, nx, nz, [1, 1, 1]);
         const y0 = Math.max(b.mh, shopTop);
-        if (b.h > y0) wall(style, ax, az, bx, bz, y0, b.h, u0, u1, y0 / FL, b.h / FL, nx, nz, col);
+        if (b.h > y0) wall(style + q, ax, az, bx, bz, y0, b.h, u0, u1, y0 / FL, b.h / FL, nx, nz, col);
         if (b.mh < 2) boxes.push((ax + bx) / 2, (az + bz) / 2, L / 2 + 0.05, 0.25, -Math.atan2(bz - az, bx - ax), b.h);
         along += L;
       }
     }
-    flat('roof', b.rings, b.h, 6, [0.8 + Rb() * 0.15, 0.8 + Rb() * 0.15, 0.82 + Rb() * 0.12]);
+    flat('roof' + q, b.rings, b.h, 6, [0.8 + Rb() * 0.15, 0.8 + Rb() * 0.15, 0.82 + Rb() * 0.12]);
   }
 
   // ---- river walls: a stone parapet round water, open where bridges cross ----

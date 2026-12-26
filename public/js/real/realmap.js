@@ -192,7 +192,10 @@ export class RealMap {
   }
   numberNear(x, z, r = 40) {
     let best = null, bd = r;
-    for (const t of this.loaded()) for (const p of t.numbers) { const d = Math.abs(p.x - x) + Math.abs(p.z - z); if (d < bd) { bd = d; best = p; } }
+    for (const t of this.loaded()) {
+      if (x < t.T.x0 - r || z < t.T.z0 - r || x > t.T.x0 + this.tsize + r || z > t.T.z0 + this.tsize + r) continue;
+      for (const p of t.numbers) { const d = Math.abs(p.x - x) + Math.abs(p.z - z); if (d < bd) { bd = d; best = p; } }
+    }
     return best;
   }
   // the neighbourhood you are in: the nearest named suburb or neighbourhood

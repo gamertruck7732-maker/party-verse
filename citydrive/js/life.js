@@ -183,7 +183,7 @@ export class Life {
       : moved / RANGE * (c.boosting ? 2.4 : 1) * (1 + Math.max(0, c.speed - 30) / 60);
     this.battery = Math.max(0, this.battery - use);
     // Superchargers and your home charger
-    const ch = this.level.chargerAt(c.x, c.z), home = this.home, hk = home ? C.kerbOf(home) : { x: 1e9, z: 1e9 };
+    const ch = c.speed < 2 && !c.flying ? this.level.chargerAt(c.x, c.z) : null, home = this.home, hk = home ? C.kerbOf(home) : { x: 1e9, z: 1e9 };
     const atHome = Math.hypot(c.x - hk.x, c.z - hk.z) < 9;
     c.charging = false;
     if (c.speed < 1.5 && !c.flying && (ch || atHome) && this.battery < 1) { this.battery = Math.min(1, this.battery + h * (ch ? (ch.super ? 0.055 : 0.028) : 0.02)); c.charging = ch ? (ch.super ? 'super' : 'public') : 'home'; }
@@ -1413,6 +1413,7 @@ export class Life {
 
   // ---------- minimap: the streets around you, your route and stops ----------
   drawMini(x, cv, players) {
+    const tnow = performance.now(); if (this.miniAt && tnow - this.miniAt < 80) return; this.miniAt = tnow;
     const S = cv.width, P = this.pos(), span = this.onFoot ? 170 : 300 + Math.min(220, this.drive.car.speed * 8);
     if (!this.mapR) return;
     const toPx = this.mapR.draw(x, S, P.x, P.z, span, { labels: false });

@@ -120,9 +120,11 @@ export class CityDrive extends Level {
     }
     // forget map data far behind you (a drive to Reading would otherwise keep every street in memory)
     if (map.tiles.size > 28 && (!this.pruneAt || performance.now() - this.pruneAt > 8000)) { this.pruneAt = performance.now(); const keep = [{ x, z }]; if (f2) keep.push(f2); if (this.home) keep.push(this.home); map.prune(keep, 4500); }
+    // what to draw: nothing past the haze, simpler trees further out (checked a few times a second)
+    if (!this.lodAt || performance.now() - this.lodAt > 300) { this.lodAt = performance.now(); this.lod(x, z); }
     // collision boxes near the player
-    if (!this.boxesAt || Math.hypot(this.boxesAt.x - x, this.boxesAt.z - z) > 25) {
-      const near = [], r = 140;
+    if (!this.boxesAt || Math.hypot(this.boxesAt.x - x, this.boxesAt.z - z) > 12) {
+      const near = [], r = 70;
       for (const ch of this.chunks.values()) {
         if (x < ch.x0 - r || x > ch.x0 + TILE + r || z < ch.z0 - r || z > ch.z0 + TILE + r) continue;
         const g0 = Math.floor((x - r - ch.x0) / 64), g1 = Math.floor((x + r - ch.x0) / 64), h0 = Math.floor((z - r - ch.z0) / 64), h1 = Math.floor((z + r - ch.z0) / 64);
@@ -134,10 +136,27 @@ export class CityDrive extends Level {
     this.loading = waiting;
     return waiting;
   }
+  lod(x, z) {
+    const fog = this.scene?.fog, far = (fog ? fog.far : 900) + 80, cam = this.camAt || { x, z };
+    for (const ch of this.chunks.values()) {
+      for (const q of ch.quarters) q.visible = Math.max(0, Math.hypot(q.userData.cx - x, q.userData.cz - z) - TILE * 0.36) < far;
+      for (const cell of ch.treeCells) {
+        const d = Math.max(0, Math.hypot(cell.userData.cx - x, cell.userData.cz - z) - TILE * 0.18), tr = cell.userData.trees;
+        cell.visible = d < Math.min(far, 700);
+        const near = d < 140; tr.trunk.visible = near; tr.crown.visible = near; tr.lo.visible = !near;
+      }
+      // lamps, post boxes and the rest of the street furniture only nearby
+      const dt = Math.max(0, Math.hypot(ch.cx - x, ch.cz - z) - TILE * 0.72);
+      for (const o of ch.group.children) if (o.isInstancedMesh) o.visible = dt < 380;
+    }
+  }
   build(t) {
     const M = t.M, T = t.T, P = props();
     const group = new THREE.Group(); group.position.set(T.x0, 0, T.z0);
-    for (const [k, b] of Object.entries(M.buckets)) {
+    const treeCells = [];
+    const quarters = [0, 1, 2, 3].map(q => { const g = new THREE.Group(); g.userData.cx = T.x0 + (q & 1 ? 0.75 : 0.25) * TILE; g.userData.cz = T.z0 + (q & 2 ? 0.75 : 0.25) * TILE; group.add(g); return g; });
+    for (const [key, b] of Object.entries(M.buckets)) {
+      const [k, qs] = key.split('@'), parent = qs != null ? quarters[+qs] : group;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(b.n, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(b.u, 2)); g.setAttribute('color', new THREE.BufferAttribute(b.c, 3));
@@ -146,11 +165,25 @@ export class CityDrive extends Level {
       const solid = !/paving|grass|wood|farm|sand|pitch|rail|water|road|paint/.test(k);
       mesh.castShadow = solid; mesh.receiveShadow = true;
       if (!solid) mesh.renderOrder = -1;
-      group.add(mesh);
+      parent.add(mesh);
     }
     // trees, lamps, post boxes and bus stops
     const tr = M.trees, nT = tr.length / 3;
-    if (nT) for (const im of instanced([P.trunk, P.crown], nT, (i, p, q, s) => { const sc = tr[3 * i + 2]; p.set(tr[3 * i], 0, tr[3 * i + 1]); q.setFromAxisAngle(UP, i * 2.39); s.setScalar(sc); })) group.add(im);
+    PROPS.crownLo ||= [new THREE.IcosahedronGeometry(2.6, 0).translate(0, 5, 0), PROPS.crown[1]];
+    if (nT) {
+      // trees in a 4 x 4 grid per tile (about 380 m squares), so only the ones close to you get full detail
+      const byC = Array.from({ length: 16 }, () => []), G4 = TILE / 4;
+      for (let i = 0; i < nT; i++) byC[Math.min(3, Math.floor(tr[3 * i] / G4)) + 4 * Math.min(3, Math.floor(tr[3 * i + 1] / G4))].push(i);
+      byC.forEach((list, c) => {
+        if (!list.length) return;
+        const place = (j, p, qq, s) => { const i = list[j], sc = tr[3 * i + 2]; p.set(tr[3 * i], 0, tr[3 * i + 1]); qq.setFromAxisAngle(UP, i * 2.39); s.setScalar(sc); };
+        const [trunk, crown] = instanced([P.trunk, P.crown], list.length, place), [lo] = instanced([PROPS.crownLo], list.length, place);
+        lo.castShadow = false; lo.visible = false;
+        const cell = new THREE.Group(); cell.add(trunk, crown, lo);
+        cell.userData = { cx: T.x0 + ((c % 4) + 0.5) * G4, cz: T.z0 + (Math.floor(c / 4) + 0.5) * G4, trees: { trunk, crown, lo } };
+        group.add(cell); treeCells.push(cell);
+      });
+    }
     const lp = M.lamps, nL = lp.length / 3;
     if (nL) for (const im of instanced([P.pole, P.head], nL, (i, p, q, s) => { p.set(lp[3 * i], 0, lp[3 * i + 1]); q.setFromAxisAngle(UP, lp[3 * i + 2]); s.setScalar(1); })) group.add(im);
     const pb = M.postboxes, nP = pb.length / 2;
@@ -170,7 +203,7 @@ export class CityDrive extends Level {
     for (let i = 0; i < nL; i++) addBox({ x: T.x0 + lp[3 * i], z: T.z0 + lp[3 * i + 1], hx: 0.12, hz: 0.12, ry: 0, top: null });
     this.addSignals(t, group, addBox);
     this.add(group);
-    this.chunks.set(t.key, { group, grid, x0: T.x0, z0: T.z0, cx: T.x0 + TILE / 2, cz: T.z0 + TILE / 2, boxes: [].concat(...grid.values()), tile: t });
+    this.chunks.set(t.key, { group, quarters, treeCells, grid, x0: T.x0, z0: T.z0, cx: T.x0 + TILE / 2, cz: T.z0 + TILE / 2, boxes: [].concat(...grid.values()), tile: t });
     this.boxesAt = null;
   }
   // traffic lights at real junctions (one pole per road into it, on the left), and yellow speed cameras
@@ -289,6 +322,12 @@ export class CityDrive extends Level {
   inHub() { return false; }
   // the charging point you're parked at, if any: real Tesla Superchargers charge fast, other public chargers slower
   chargerAt(x, z) {
+    const now = performance.now(), cache = this.chCache;
+    if (cache && now - cache.t < 500 && Math.hypot(cache.x - x, cache.z - z) < 3) return cache.v;
+    const v = this.findCharger(x, z); this.chCache = { t: now, x, z, v };
+    return v;
+  }
+  findCharger(x, z) {
     // near the charging point, or parked in its bay just off the road
     let c = map.poisNear(x, z, 16, p => p.s === 'charging_station')[0];
     if (!c) for (const p of map.poisNear(x, z, 60, p => p.s === 'charging_station')) { const r = map.roadNear(p.x, p.z, 80, true); if (!r) continue; const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz) || 1, o = Math.min(d, r.w / 2 + 2.6); if (Math.hypot(r.x + dx / d * o - x, r.z + dz / d * o - z) < 6) { c = p; break; } }

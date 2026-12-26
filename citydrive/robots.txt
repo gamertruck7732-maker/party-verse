@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://city-drive-h2cx.onrender.com/sitemap.xml
+Sitemap: https://city-drive-london.netlify.app/sitemap.xml

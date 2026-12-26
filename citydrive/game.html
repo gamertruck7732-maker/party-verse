@@ -6,16 +6,17 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="PARTYVERSE">
+  <meta name="apple-mobile-web-app-title" content="Live London">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <title>PARTYVERSE</title>
-  <meta name="theme-color" content="#0a0f1a">
+  <title>Live London</title>
+  <meta name="theme-color" content="#0d1220">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/google-sans-flex-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/ll.css">
   <script>
     // Top loading bar: trickles while the game downloads, main.js finishes it once connected.
     (function () {
@@ -30,7 +31,7 @@
   </script>
   <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js", "three/addons/": "/lib/addons/" } }</script>
 </head>
-<body>
+<body class="ll">
   <div class="topbar" id="topbar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="topbarFill"></i></div>
   <div id="game"></div>
 
@@ -187,7 +188,7 @@
       <h2 class="mtitle">Profile</h2>
       <div id="guestName"><label class="lbl" for="nameInput">Your name</label><input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="nickname"></div>
       <div id="account" class="account"></div>
-      <div class="row"><a href="/" class="btn ghost small"><span>About PARTYVERSE</span></a><a href="mailto:partyverse@agentmail.to" class="btn ghost small"><span>✉️ Contact us</span></a></div>
+      <div class="row"><a href="/" target="_top" class="btn ghost small"><span>About Live London</span></a><a href="mailto:partyverse@agentmail.to" class="btn ghost small"><span>✉️ Contact us</span></a></div>
     </div>
   </div>
 
@@ -240,7 +241,7 @@
         <li>🪙 500 coins to start, 150 every day, plus coins every round</li>
         <li>🛍️ Unlock 70+ items in the shop</li>
         <li>⭐ Level up for exclusive gear and a level badge</li>
-        <li>🏆 Get on the global leaderboard</li>
+        <li>🔑 PARTYVERSE accounts work here too</li>
       </ul>
     </div>
   </div>
@@ -435,7 +436,7 @@
   <div id="rotate" class="rotate hidden">📱↻ Turn your phone sideways for the best view</div>
   <div id="toast" class="toast hidden"></div>
 
-  <script>window.PV_CONFIG = {"auth":true,"endpoint":"https://fra.cloud.appwrite.io/v1","project":"6b031a51002c29e9fa6c","db":"partyverse","table":"profiles"}; window.PV_SERVER = 'wss://party-verse-09i7.onrender.com/ws'; window.PV_API = 'https://party-verse-09i7.onrender.com'; window.PV_SOLO = true;</script>
+  <script>window.PV_CONFIG = {"auth":true,"live":true,"endpoint":"https://fra.cloud.appwrite.io/v1","project":"6b031a51002c29e9fa6c","db":"partyverse","table":"profiles"}; window.PV_LOCAL = true; window.PV_SOLO = true; window.LL = true;</script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

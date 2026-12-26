@@ -142,7 +142,7 @@ class Room {
     // remove stale bots, add fresh ones
     for (const [id, p] of this.players) if (p.bot) this.players.delete(id);
     const humans = this.humans();
-    if (this.fillBots) {
+    if (this.fillBots && !globalThis.LL) {   // Live London: real people only
       const need = Math.max(0, (this.playlist === 'citydrive' ? 3 : SHOW_SIZE) - humans.length);
       const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
       for (let i = 0; i < need; i++) {

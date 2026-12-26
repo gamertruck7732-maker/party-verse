@@ -32,10 +32,27 @@ const UI = `
   <div class="lf-prompt hidden" id="lfPrompt"><span id="lfPromptText"></span><button id="lfPromptBtn" class="btn small primary">Go in</button></div>
   <div class="lf-btns"><button id="lfAuto" class="tbtn small" aria-label="Self-driving" title="Self-driving (P)">🤖</button><button id="lfPhone" class="tbtn small" aria-label="Phone: maps, jobs, home" title="Phone (M)">📱</button><button id="lfDoor" class="tbtn small" aria-label="Get out of the car" title="Get in or out (E)">🚪</button></div>
 </div>
-<div id="phone" class="modal hidden"><div class="modal-card phone-card">
-  <button class="close" data-close="phone" aria-label="Close">✕</button>
-  <div class="ph-batt" id="phBatt"></div>
-  <div class="ph-tabs" role="tablist"><button data-tab="maps" class="on">🧭 Maps</button><button data-tab="jobs">💼 Jobs</button><button data-tab="home">🏠 Home</button><button data-tab="car">🚗 Car</button><button data-tab="bag">🎒 Bag</button></div>
+<div id="phone" class="modal hidden"><div class="modal-card phone-card ios">
+  <div class="ios-frame" id="iosFrame">
+    <div class="ios-status"><b id="iosTime">9:41</b><i class="ios-island" aria-hidden="true"></i><span class="ios-sb"><span class="ios-sig" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="iosBattPct"></span><span class="ios-batt" aria-hidden="true"><i id="iosBattFill"></i></span></span></div>
+    <div class="ios-home" id="iosHome">
+      <section class="ios-xl" id="iosWidget" aria-label="Your car and where you are"></section>
+      <div class="ios-apps" role="list">
+        <button data-app="maps" role="listitem"><i class="ic maps">🧭</i><span>Maps</span></button>
+        <button data-app="jobs" role="listitem"><i class="ic jobs">💼</i><span>Jobs</span></button>
+        <button data-app="home" role="listitem"><i class="ic home">🏠</i><span>Home</span></button>
+        <button data-app="car" role="listitem"><i class="ic car">🚗</i><span>Car</span></button>
+        <button data-app="bag" role="listitem"><i class="ic bag">🎒</i><span>Bag</span></button>
+        <button data-app="style" role="listitem"><i class="ic style">👕</i><span>Wardrobe</span></button>
+        <button data-app="friends" role="listitem" class="ios-friends hidden"><i class="ic friends">👥</i><span>Friends</span></button>
+      </div>
+      <button class="ios-search" id="iosSearch"><span aria-hidden="true">⌕</span> Search London</button>
+    </div>
+    <div class="ios-app hidden" id="iosApp">
+      <header class="ios-nav"><button id="iosBack" aria-label="Back to the home screen">‹ Home</button></header>
+      <h2 class="ios-title" id="iosTitle">Maps</h2>
+      <div class="ph-batt" id="phBatt"></div>
+      <div class="ph-tabs hidden" role="tablist"><button data-tab="maps" class="on">Maps</button><button data-tab="jobs">Jobs</button><button data-tab="home">Home</button><button data-tab="car">Car</button><button data-tab="bag">Bag</button></div>
   <section data-pane="maps">
     <input id="navQ" class="ph-q" placeholder="Search places, addresses, streets or districts" autocomplete="off">
     <div class="ph-chips" id="navChips"></div>
@@ -47,6 +64,10 @@ const UI = `
   <section data-pane="car" class="hidden"><div id="carPane"></div></section>
   <section data-pane="bag" class="hidden"><div id="bagPane"></div></section>
   <section data-pane="home" class="hidden"><div id="homePane"></div></section>
+    </div>
+    <button class="ios-bar" id="iosBar" aria-label="Home screen"></button>
+  </div>
+  <button class="close ios-close" data-close="phone" aria-label="Put the phone away">✕</button>
 </div></div>
 <div id="lfCoach" class="lf-coach hidden" role="status"><small id="lcStep"></small><b id="lcTitle"></b><p id="lcText"></p><div class="lc-acts"><button id="lcSkip" class="btn small">Skip tutorial</button><button id="lcNext" class="btn small primary">Next</button></div></div>
 <div id="tubeRide" class="tube-ride hidden"><div class="tr-roundel"><i></i><b id="trName"></b></div><p id="trLine"></p><small>Please mind the gap between the train and the platform.</small></div>
@@ -101,7 +122,16 @@ export class Life {
   get home() { const a = this.area; return a ? C.homeIn(this.getCode() || 'guest', a.district, a.n) : C.homeOf(this.getCode() || 'guest', this.moves); }
   bind() {
     const $ = this.$;
-    $('lfPhone').onclick = () => this.openPhone();
+    $('lfPhone').onclick = () => this.openPhone(null);
+    // the phone's home screen
+    document.querySelectorAll('#iosHome [data-app]').forEach(b => b.onclick = () => {
+      const a = b.dataset.app;
+      if (a === 'style') { this.show('phone', false); return this.openAvatar?.(); }
+      if (a === 'friends') { this.show('phone', false); return globalThis.__liveOpen?.(); }
+      this.openPhone(a);
+    });
+    $('iosBack').onclick = $('iosBar').onclick = () => this.springboard();
+    $('iosSearch').onclick = () => { this.openPhone('maps'); setTimeout(() => $('navQ').focus(), 60); };
     $('lfAuto').onclick = () => this.toggleAuto();
     $('lfDoor').onclick = () => this.action(true);
     $('lfPromptBtn').onclick = () => this.near && (this.near.inSpot ? this.useSpot(this.near) : this.near.kind === 'ride' ? this.askRide(this.near) : this.goIn(this.near));
@@ -801,7 +831,7 @@ export class Life {
     if (a === 'avatar') { this.show('placeModal', false); this.openAvatar(); }
     else if (a === 'photo') { this.toast(`📸 Lovely shot of ${p.name}`, 2200); this.sfx.win?.(); }
     else if (a === 'rest') { this.buffs.fit = Date.now() + 5 * 60e3; LS.set('pv-buffs', this.buffs); this.toast('😴 You feel rested. You run faster for 5 minutes', 2600); this.show('placeModal', false); }
-    else if (a === 'share') { const h = this.home, t = `My PARTYVERSE address is ${h.address}, ${h.district}. Come round!`; navigator.clipboard?.writeText(t).then(() => this.toast('Address copied', 1800), () => this.toast(t, 4000)); }
+    else if (a === 'share') { const h = this.home, t = `My ${globalThis.LL ? 'Live London' : 'PARTYVERSE'} address is ${h.address}, ${h.district}. Come round!`; navigator.clipboard?.writeText(t).then(() => this.toast('Address copied', 1800), () => this.toast(t, 4000)); }
     else if (a === 'move') this.moveHouse();
     else if (a === 'startShift') { this.net.send({ t: 'job', a: 'start', job: this.job }); this.show('placeModal', false); }
     else if (a === 'quit') { this.net.send({ t: 'job', a: 'quit' }); this.show('placeModal', false); }
@@ -1031,8 +1061,39 @@ export class Life {
   }
 
   // ---------- phone ----------
-  openPhone(tab = 'maps') { const pct = Math.round(this.battery * 100); this.$('phBatt').textContent = `🔋 Car battery ${pct}% · about ${fmtDist(this.battery * RANGE)} of range`; this.show('phone', true); this.tab(tab); }
+  // tab: an app to open straight away, or null for the home screen
+  openPhone(tab = 'maps') {
+    const pct = Math.round(this.battery * 100);
+    this.$('phBatt').textContent = `Car battery ${pct}% · about ${fmtDist(this.battery * RANGE)} of range`;
+    this.$('iosBattPct').textContent = pct; this.$('iosBattFill').style.width = pct + '%';
+    this.$('iosBattFill').classList.toggle('low', pct < 20);
+    const d = new Date(); this.$('iosTime').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    document.querySelector('#iosHome .ios-friends')?.classList.toggle('hidden', !globalThis.__liveOpen);
+    this.show('phone', true);
+    if (tab) this.tab(tab); else this.springboard();
+  }
+  springboard() {
+    this.camView = false;
+    const $ = this.$, pct = Math.round(this.battery * 100), job = this.job && C.JOBS[this.job];
+    const street = $('lfStreet')?.textContent || 'London', area = $('lfArea')?.textContent || '';
+    const R = 26, L = 2 * Math.PI * R;
+    $('iosWidget').innerHTML = `
+      <div class="xl-top"><div><small>You're on</small><b>${street}</b><span>${area}</span></div>
+        <svg class="xl-ring" viewBox="0 0 64 64" aria-label="Car battery ${pct}%"><circle cx="32" cy="32" r="${R}" class="trk"/><circle cx="32" cy="32" r="${R}" class="val${pct < 20 ? ' low' : ''}" stroke-dasharray="${L * pct / 100} ${L}"/><text x="32" y="37">${pct}%</text></svg></div>
+      <div class="xl-rows">
+        <button data-go="maps"><i>⚡</i><span><b>${fmtDist(this.battery * RANGE)} of range</b><small>Find a Supercharger</small></span></button>
+        <button data-go="maps"><i>📍</i><span><b>${this.dest ? 'Heading to ' + (this.dest.name || 'your pin') : 'No route set'}</b><small>${this.dest ? 'Open directions' : 'Search for somewhere to go'}</small></span></button>
+        <button data-go="jobs"><i>${job ? job.icon || '💼' : '💼'}</i><span><b>${job ? job.name : 'No job yet'}</b><small>${this.shift ? 'On shift now' : job ? 'Start a shift for coins' : 'Pick a job to earn coins'}</small></span></button>
+        <button data-go="home"><i>🏠</i><span><b>${this.home?.address || 'Your home'}</b><small>Charge for free outside</small></span></button>
+      </div>`;
+    $('iosWidget').querySelectorAll('[data-go]').forEach(b => b.onclick = () => this.openPhone(b.dataset.go));
+    $('iosApp').classList.add('hidden'); $('iosHome').classList.remove('hidden');
+    $('iosFrame').classList.remove('in-app');
+  }
   tab(t) {
+    this.$('iosHome').classList.add('hidden'); this.$('iosApp').classList.remove('hidden'); this.$('iosFrame').classList.add('in-app');
+    this.$('iosTitle').textContent = { maps: 'Maps', jobs: 'Jobs', home: 'Home', car: 'Car', bag: 'Bag' }[t] || '';
+    this.$('iosApp').scrollTop = 0;
     document.querySelectorAll('#phone .ph-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     document.querySelectorAll('#phone [data-pane]').forEach(s => s.classList.toggle('hidden', s.dataset.pane !== t));
     if (t === 'maps') { this.drawMap(); if (!this.$('navResults').children.length) this.chip('supercharger', false, true); }
@@ -1973,7 +2034,7 @@ export class Life {
     if (s.act === 'notice') return this.toast(['📌 "Bin day is Tuesday"', '📌 "Summer party on the roof terrace!"', '📌 "Lost: one grey cat, answers to Biscuit"'][Math.floor(Math.random() * 3)], 2600);
     if (s.act === 'menu' && p.kind === 'friendhome') return this.toast(`🏡 This is ${p.who}'s home. Make yourself comfortable`, 2400);
     if (s.act === 'sit') return this.sitDown(s);
-    if (s.act === 'tv') { const on = I.I.fx.tv?.(); this.toast(on ? ['📺 PARTYVERSE News is on', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)] : '📺 TV off', 2200); this.sfx.click?.(); return; }
+    if (s.act === 'tv') { const on = I.I.fx.tv?.(); this.toast(on ? [globalThis.LL ? '📺 London Live News is on' : '📺 PARTYVERSE News is on', '📺 The football is on. Nil-nil', '📺 A cooking show. Now you\u2019re hungry'][Math.floor(Math.random() * 3)] : '📺 TV off', 2200); this.sfx.click?.(); return; }
     if (s.act === 'lights') { const on = I.I.fx.lights(); this.toast(on ? '💡 Lights on' : '🌑 Lights off', 1400); this.sfx.click?.(); return; }
     if (s.act === 'brew') { this.brewing = true; I.I.fx.steam?.(); this.net.send({ t: 'spend', cat: 'cafe', item: 'flatwhite' }); this.toast('☕ The machine hisses…', 1600); return; }
     if (s.act === 'pick' || s.act === 'fridge') {

@@ -21,6 +21,8 @@ export class Net {
         this.solo = true; this.wire(localSocket(), resolve);
         (this.handlers.solo || []).forEach(fn => fn());
       };
+      // Live London: the game always runs in the page; friends connect browser to browser (core/peers.js)
+      if (globalThis.PV_LOCAL) return import('./core/localserver.js').then(({ localSocket }) => { this.local = true; this.wire(localSocket(), resolve); });
       try { this.ws = new WebSocket(url); } catch { return solo(); }
       if (globalThis.PV_SOLO) {
         const t = setTimeout(solo, 9000);            // a sleeping free server takes a while to wake; a suspended one never answers
@@ -39,8 +41,9 @@ export class Net {
         this.pingTimer = setInterval(() => this.ping(), 2000);
       };
       this.ws.onmessage = (e) => {
-        const m = JSON.parse(e.data);
+        let m = JSON.parse(e.data);
         if (m.t === 'pong') return this.onPong(m);
+        if (this.mix) m = this.mix.in(m);
         if (m.t === 'welcome') { this.id = m.id; resolve(); }
         (this.handlers[m.t] || []).forEach(fn => fn(m));
       };
@@ -52,7 +55,7 @@ export class Net {
     }
   }
   on(t, fn) { (this.handlers[t] ||= []).push(fn); }
-  send(m) { if (this.open) this.ws.send(JSON.stringify(m)); }
+  send(m) { if (this.mix?.out(m)) return; if (this.open) this.ws.send(JSON.stringify(m)); }
   ping() { this.send({ t: 'ping', c: performance.now() }); }
   onPong(m) {
     const t1 = performance.now();

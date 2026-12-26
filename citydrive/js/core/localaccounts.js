@@ -75,7 +75,10 @@ export function questProgress(p, key, amount = 1) {
 
 // Load or create the profile row for a user. Returns { profile, rewards[] }.
 export async function loadProfile(user) {
-  let profile, rewards = [], row = store.get(user.$id);
+  let profile, rewards = [], row = null;
+  // Live London: progress saved to the player's account first, then this device, then their PARTYVERSE profile
+  if (globalThis.__llCloud) { try { row = await globalThis.__llCloud.get(user.$id); } catch { row = null; } }
+  row ||= store.get(user.$id);
   if (!row && globalThis.__pvReadProfile) { try { row = await globalThis.__pvReadProfile(user.$id); } catch { row = null; } }
   if (row) profile = fromRow({ ...row, $id: user.$id });
   else {
@@ -88,7 +91,18 @@ export async function loadProfile(user) {
   return { profile, rewards };
 }
 
-export function save(profile) { store.set(profile.id, toRow(profile)); }
+const CLOUD = ['username', 'coins', 'xp', 'wins', 'shows', 'rounds', 'qualified', 'lastDaily', 'owned', 'avatar', 'quests'];
+let cloudTimer = null;
+export function save(profile) {
+  const row = toRow(profile);
+  store.set(profile.id, row);
+  if (!globalThis.__llCloud) return;
+  clearTimeout(cloudTimer);       // a few seconds after the last change, so a busy shift doesn't save on every coin
+  cloudTimer = setTimeout(() => {
+    const data = {}; for (const k of CLOUD) data[k] = row[k];
+    globalThis.__llCloud?.put(profile.id, data).catch(e => console.warn('[live] save failed', e?.message));
+  }, 3000);
+}
 
 // Apply reward keys (from REWARDS) to a profile; returns a summary for the client.
 export function award(profile, keys, stats = null) {

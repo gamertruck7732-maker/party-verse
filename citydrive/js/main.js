@@ -22,13 +22,14 @@ import { sanitizeAvatar, randomAvatar, levelFromXp, xpForLevel, findItem, abilit
 import { COIN_SPOTS } from './levels/coinspots.js';
 import { Auth } from './auth.js';
 import { AvatarEditor } from './editor.js';
+const LL_CITY = new URLSearchParams(location.search).get('city');   // Live London: a friend's city from an invite link
 
 const $ = (id) => document.getElementById(id);
 const world = new World($('game'));
 const input = new Input(world.canvas);
 const net = new Net();
 // the City Drive website falls back to solo mode when the PARTYVERSE server is down
-net.on('solo', () => setTimeout(() => { try { toast('Solo mode: the PARTYVERSE server is offline right now, so you\'re playing on your own. Coins and progress are saved on this device.', 9000); } catch {} document.body.classList.add('solo'); }, 2500));
+if (!globalThis.LL) net.on('solo', () => setTimeout(() => { try { toast('Solo mode: the PARTYVERSE server is offline right now, so you\'re playing on your own. Coins and progress are saved on this device.', 9000); } catch {} document.body.classList.add('solo'); }, 2500));
 
 // ---------------- profile ----------------
 // Guests keep a local profile (free items only); signed-in players use their Appwrite profile.
@@ -188,7 +189,7 @@ function buildMenu() {
   // ---- mode picker for Quick Play ----
   G.quickMode = (() => { try { return localStorage.getItem('pv-mode') || 'drive'; } catch { return 'drive'; } })();
   const MODES = [
-    { id: 'drive', icon: '🚗', name: 'City Drive', art: 'citydrive', desc: 'Live in the real London, out to Reading. Drive electric cars with real batteries down real streets, charge at Superchargers, get out and walk, go shopping, find your own house and work shifts as a courier, cabbie or postie. The Roadster flies.', short: 'A whole city to live in', meta: ['Real London to Reading', 'Walk and drive', 'Real shops and jobs', 'Your own home'], isNew: true },
+    { id: 'drive', icon: '🚗', name: globalThis.LL ? 'Live London' : 'City Drive', art: 'citydrive', desc: 'Live in the real London, out to Reading. Drive electric cars with real batteries down real streets, charge at Superchargers, get out and walk, go shopping, find your own house and work shifts as a courier, cabbie or postie. The Roadster flies.', short: 'A whole city to live in', meta: ['Real London to Reading', 'Walk and drive', 'Real shops and jobs', 'Your own home'], isNew: true },
     { id: 'show', icon: '🏆', name: 'Party Show', art: 'gauntlet', desc: 'Eleven mini-games, a few rounds, one crown. Race, dodge and outlast everyone until one player is left.', short: 'Every mini-game', meta: ['Up to 16 players', 'Elimination', '11 games'] },
     { id: 'races', icon: '🏁', name: 'Race Rush', art: 'doordash', desc: 'Races only. Smash through the right doors, dodge hammers and hop the clouds. First across the line in the final wins.', short: 'Races only', meta: ['Up to 16 players', 'Races', '4 courses'] },
     { id: 'survival', icon: '🛡️', name: 'Survival', art: 'tiledrop', desc: 'No finish lines. Falling tiles, rising lava, sliding walls and bombs. The last one standing takes it.', short: 'Last one standing', meta: ['Up to 16 players', 'Survival', '7 arenas'] },
@@ -1568,5 +1569,7 @@ net.connect().then(async () => {
       const t0 = Date.now(), wait = () => (social.state?.code || Date.now() - t0 > 6000) ? social.fromLink(fc, qp.get('n')) : setTimeout(wait, 150);
       wait();
     } }
+  // Live London: other players connect browser to browser
+  if (globalThis.PV_LOCAL) import('./live.js').then(({ startLive }) => startLive({ net, auth, toast, social, life, city: LL_CITY })).catch(e => console.warn('live failed', e));
   window.__pv = { G, net, me, cam: world.camera, input, world, social, voice, life, drive };   // handy for debugging in the console
 });

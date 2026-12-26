@@ -3,161 +3,164 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>City Drive: the real London to drive, walk and live in, free in your browser</title>
-  <meta name="description" content="Drive electric cars through the real streets of London, out to Reading. Charge at real Superchargers, walk into real shops, live at a real address and work shifts for coins. Free, in your browser, with friends.">
-  <meta name="theme-color" content="#2a2d32">
+  <title>Live London: the real London to drive, walk and live in with friends, free in your browser</title>
+  <meta name="description" content="Drive electric cars through the real streets of London, out to Reading, with your friends. Charge at real Superchargers, walk into real shops, live at a real address and work shifts for coins. Free, in your browser.">
+  <meta name="theme-color" content="#0b1124">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="City Drive: the real London to live in">
-  <meta property="og:description" content="The real streets of London, out to Reading. Drive, charge, walk, shop and work. Free in your browser, with friends.">
-  <meta property="og:image" content="https://city-drive-london.netlify.app/img/og.png">
-  <meta property="og:url" content="https://city-drive-london.netlify.app/">
+  <meta property="og:title" content="Live London">
+  <meta property="og:description" content="The real streets of London, out to Reading, live with your friends. Drive, charge, walk, shop and work. Free in your browser.">
+  <meta property="og:image" content="https://live-london.netlify.app/img/ll-hero.jpg">
+  <meta property="og:url" content="https://live-london.netlify.app/">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="canonical" href="https://city-drive-london.netlify.app/">
+  <link rel="canonical" href="https://live-london.netlify.app/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/img/icon-180.png">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/img/river.webp" as="image">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="preload" href="/img/ll-hero.jpg" as="image">
+  <link rel="stylesheet" href="/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-
-  <!-- the logo: a London street-name plate -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="sign" viewBox="0 0 600 196">
-      <rect x="0" y="0" width="600" height="196" rx="16" fill="#f6f6f2"/>
-      <rect x="10" y="10" width="580" height="176" rx="9" fill="none" stroke="#17191c" stroke-width="6"/>
-      <text x="40" y="122" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-weight="800" font-size="112" textLength="392" lengthAdjust="spacingAndGlyphs" fill="#17191c">CITY DRIVE</text>
-      <text x="452" y="122" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-weight="800" font-size="112" textLength="112" lengthAdjust="spacingAndGlyphs" fill="#c8102e">EV1</text>
-      <text x="42" y="164" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-weight="600" font-size="30" fill="#17191c">A city to live in · Part of PARTYVERSE</text>
-    </symbol>
-  </svg>
-
   <header class="top" id="top">
-    <a class="brand" href="/" aria-label="City Drive home"><svg viewBox="0 0 600 196"><use href="#sign"/></svg></a>
-    <nav aria-label="Sections"><a href="#tour">Tour</a><a href="#city">The city</a><a href="#todo">Things to do</a><a href="#parents">Parents</a></nav>
-    <a class="go small" href="/play.html">Start driving</a>
+    <a class="mark" href="/"><img src="/favicon.svg" alt="" width="34" height="34">Live London</a>
+    <nav aria-label="Sections"><a href="#map">The map</a><a href="#together">Friends</a><a href="#todo">Things to do</a><a href="#families">Families</a></nav>
+    <a class="btn go small" href="/play">Play</a>
   </header>
 
   <main id="main">
     <section class="hero">
+      <img src="/img/ll-hero.jpg" width="1440" height="900" alt="Flying the Roadster over Lambeth, with the Houses of Parliament across the Thames">
       <div class="hero-copy">
-        <h1 class="sr">City Drive</h1>
-        <svg class="plate" viewBox="0 0 600 196" role="img" aria-label="City Drive EV1: a city to live in"><use href="#sign"/></svg>
-        <p class="lede">The real London in your browser, out as far as Reading. Every street, building and shop is where it is on the map. Drive an electric car, charge it at a real Supercharger, park outside your own front door, then walk to the shops.</p>
-        <div class="ctas"><a class="go" href="/play.html">Start driving</a><a class="ghost" href="/play.html?as=signin">Sign in with PARTYVERSE</a></div>
-        <p class="fine">Free. No download. Works on phones, tablets, computers and with game controllers.</p>
+        <h1 class="word"><span class="live">Live</span><span>London</span></h1>
+        <p class="lede">The real London in your browser, out as far as Reading, with your friends in it. Every street, building and shop is where it is on the map. Drive, charge at a real Supercharger, park outside your own front door and walk to the shops.</p>
+        <div class="ctas"><a class="btn go" href="/play">Start driving</a><a class="btn line" href="/play?as=signin">Sign in</a></div>
       </div>
-      <figure class="hero-shot">
-        <img src="/img/river.webp" width="1440" height="900" alt="Flying over the river in City Drive, with the Observation Wheel and the glass Spire on the skyline">
-        <figcaption><span class="dot"></span>Over the river at Southbank</figcaption>
-      </figure>
+      <p class="now" aria-live="off"><b id="clock">--:--</b>Right now in London</p>
     </section>
 
-    <div class="lane" aria-hidden="true"></div>
-
-
-    <!-- TOUR: the City Drive video, with chapters -->
-    <section class="band tour" id="tour">
-      <div class="wrap">
-        <h2>Take the City Drive tour</h2>
-        <p class="sub">A minute and three quarters of the real game: self-driving, flying, walking into shops, your own home, car cameras and the Tube.</p>
-        <div class="tour-player">
-          <video id="tourVideo" controls playsinline preload="none" poster="/video/citydrive-tour.jpg" width="1280" height="720">
-            <source src="/video/citydrive-tour.mp4" type="video/mp4">
-          </video>
-        </div>
-        <div class="tour-chapters" role="group" aria-label="Jump to a part of the tour"><button type="button" data-t="5"><span>0:05</span>Self-driving</button><button type="button" data-t="14"><span>0:14</span>Flying Roadster</button><button type="button" data-t="29"><span>0:29</span>Walking</button><button type="button" data-t="34"><span>0:34</span>Café and shops</button><button type="button" data-t="49"><span>0:49</span>Your home</button><button type="button" data-t="55"><span>0:55</span>Maps</button><button type="button" data-t="60"><span>1:00</span>Car cameras</button><button type="button" data-t="73"><span>1:13</span>Summon your car</button><button type="button" data-t="86"><span>1:26</span>Remote driving</button><button type="button" data-t="93"><span>1:33</span>The Tube</button><button type="button" data-t="98"><span>1:38</span>Jobs</button></div>
-      </div>
-    </section>
-
-    <section class="band" id="city">
-      <div class="wrap two">
+    <section class="band" id="map">
+      <div class="wrap split">
         <div>
-          <h2>The real London, out to Reading</h2>
-          <p class="sub">City Drive is built from OpenStreetMap, the same streets you see on a maps app. Drive down Whitehall past the real buildings, cross Waterloo Bridge, then keep going west on the A4 through Slough and Maidenhead to Reading, about 70 km in all. The city streams in around you as you go.</p>
-          <p class="sub">Streets have their real names and road numbers, buildings stand at their real heights, and shops, pubs and cafés are where they really are. Type a place, a shop or an address into your phone and get turn-by-turn directions.</p>
+          <h2>The real map, street by street</h2>
+          <p class="sub">Live London is built from OpenStreetMap, the same streets you see on a maps app. Drive down Whitehall past the real buildings, cross Waterloo Bridge, then keep going west on the A4 through Slough and Maidenhead to Reading.</p>
+          <p class="sub">Streets have their real names and road numbers, buildings stand at their real heights, and shops, pubs and cafés are where they really are. Type a place or an address into your phone and get turn-by-turn directions.</p>
+          <ul class="facts">
+            <li><b>70 km</b><span>of road, London to Reading</span></li>
+            <li><b>36</b><span>Tube stations on 8 lines</span></li>
+            <li><b>1,052</b><span>real homes you could live in</span></li>
+          </ul>
         </div>
-        <div class="atoz" aria-label="Places you can live">
-          <h3>Places you can live</h3>
-          <ol>
-            <li><span>Battersea</span><i></i><b>London</b></li><li><span>Bermondsey</span><i></i><b>London</b></li><li><span>Brixton</span><i></i><b>London</b></li><li><span>Camden Town</span><i></i><b>London</b></li><li><span>Chiswick</span><i></i><b>London</b></li><li><span>Clapham</span><i></i><b>London</b></li><li><span>Ealing</span><i></i><b>London</b></li><li><span>Fulham</span><i></i><b>London</b></li><li><span>Greenwich</span><i></i><b>London</b></li><li><span>Hackney</span><i></i><b>London</b></li><li><span>Hammersmith</span><i></i><b>London</b></li><li><span>Hampstead</span><i></i><b>London</b></li><li><span>Herne Hill</span><i></i><b>London</b></li><li><span>Highgate</span><i></i><b>London</b></li><li><span>Hounslow</span><i></i><b>London</b></li><li><span>Islington</span><i></i><b>London</b></li><li><span>Kensington</span><i></i><b>London</b></li><li><span>Maidenhead</span><i></i><b>Berks</b></li><li><span>Marylebone</span><i></i><b>London</b></li><li><span>Notting Hill</span><i></i><b>London</b></li><li><span>Peckham</span><i></i><b>London</b></li><li><span>Putney</span><i></i><b>London</b></li><li><span>Reading</span><i></i><b>Berks</b></li><li><span>Richmond</span><i></i><b>London</b></li><li><span>Shoreditch</span><i></i><b>London</b></li><li><span>Slough</span><i></i><b>Berks</b></li><li><span>Soho</span><i></i><b>London</b></li><li><span>Stoke Newington</span><i></i><b>London</b></li><li><span>Tooting</span><i></i><b>London</b></li><li><span>Twyford</span><i></i><b>Berks</b></li><li><span>Uxbridge</span><i></i><b>London</b></li><li><span>Walthamstow</span><i></i><b>London</b></li><li><span>Wandsworth</span><i></i><b>London</b></li><li><span>Wimbledon</span><i></i><b>London</b></li><li><span>Windsor</span><i></i><b>Berks</b></li><li><span>Wokingham</span><i></i><b>Berks</b></li>
+        <figure class="shot"><img src="/img/ll-street.jpg" width="1440" height="900" loading="lazy" alt="Driving up Whitehall towards Trafalgar Square"></figure>
+      </div>
+    </section>
+
+    <section class="band together" id="together">
+      <div class="wrap split">
+        <div>
+          <h2>Live, with your friends</h2>
+          <p class="sub">When you start, you're in public London with everyone else playing right now. Want it to be just your friends? Make your own city and send them the code.</p>
+          <ol class="steps">
+            <li><div><h3>Make a private city</h3><p>Tap the city name at the top of the screen, or open Friends on your phone.</p></div></li>
+            <li><div><h3>Send the link</h3><p>It has your 5-letter city code in it. Share it however you like.</p></div></li>
+            <li><div><h3>Drive together</h3><p>Friends can get in your car, knock on your door and chat. Up to 8 in a city.</p></div></li>
           </ol>
         </div>
+        <div class="card" aria-label="What your city looks like in the game">
+          <h4>City KXBRT</h4>
+          <p>Only people with your code can join this city.</p>
+          <ul><li><i class="me"></i>You</li><li><i></i>Amara</li><li><i></i>Oliver</li></ul>
+          <div class="code"><span>City code</span><b>KXBRT</b></div>
+          <a class="btn go" href="/play">Make your own city</a>
+        </div>
       </div>
     </section>
 
-    <section class="band road" id="todo">
+    <section class="band" id="todo">
       <div class="wrap">
-        <h2>Things to do</h2>
-        <p class="sub">There's no finish line. Drive somewhere, get out, see what's there.</p>
-        <div class="todo">
-          <article><img src="/img/charge.webp" width="960" height="600" loading="lazy" alt="A car parked in a Supercharger bay under a solar canopy">
-            <h3>Watch the battery</h3><p>Every car has about 27 km of range, and boosting or flying uses more. Your battery is always on screen, in the car or on foot. Park at a real Tesla Supercharger to fill up fast, use any public charger, or charge outside your house.</p></article>
-          <article><img src="/img/street.webp" width="960" height="600" loading="lazy" alt="Standing on the pavement of a terraced street with red and green front doors">
-            <h3>Get out and walk</h3><p>Pull over, press E and step out onto the pavement. Pop into cafés, bakeries, the chippy, clothes shops and the car showroom. What you eat can make you run faster.</p></article>
-          <article><img src="/img/westminster.webp" width="1440" height="900" loading="lazy" alt="Terraced houses, mansion blocks and glass towers in Westminster">
-            <h3>Go to work</h3><p>Get a job as a bus driver, cabbie, courier, postie, barista, tour guide, pizza delivery rider, Supercharger engineer or dog walker. Drive to work, start a shift, and get paid in coins for every drop, with a bonus at the end.</p></article>
+        <div class="split flip">
+          <div>
+            <h2>A whole life to live</h2>
+            <p class="sub">There's no finish line. Your phone has everything: maps, jobs, your home, your car and your bag. Pick a job, drive to work and get paid in coins for every drop.</p>
+          </div>
+          <figure class="shot"><img src="/img/ll-thames.jpg" width="1440" height="900" loading="lazy" alt="Flying the Roadster along the Thames towards Tower Bridge"></figure>
         </div>
-        <ol class="index">
-          <li><span>Find your own front door, and your address</span><i></i><b>Home</b></li>
-          <li><span>Turn-by-turn directions, spoken if you like</span><i></i><b>Maps</b></li>
-          <li><span>Search any address, street, shop or district</span><i></i><b>Maps</b></li>
-          <li><span>The Roadster flies: catch the sky rings</span><i></i><b>F</b></li>
-          <li><span>Black cabs, red buses, traffic that keeps left</span><i></i><b>London</b></li>
-          <li><span>Ride the Underground: 36 stations on 8 lines</span><i></i><b>Tube</b></li>
-          <li><span>Big Ben, the London Eye, the Shard, Tower Bridge and more</span><i></i><b>18 sights</b></li>
-          <li><span>Nine jobs, from bus driver to dog walker</span><i></i><b>Jobs</b></li>
-          <li><span>Play with an Xbox or PlayStation controller</span><i></i><b>🎮</b></li>
-          <li><span>A step-by-step tutorial the first time you play</span><i></i><b>New here?</b></li>
-          <li><span>Friends join your city at any time</span><i></i><b>16 players</b></li>
-        </ol>
+        <div class="todo">
+          <article><span class="ico" aria-hidden="true">⚡</span><h3>Watch the battery</h3><p>About 27 km of range. Charge fast at real Tesla Superchargers, at public chargers, or outside your house.</p></article>
+          <article><span class="ico" aria-hidden="true">🚶</span><h3>Get out and walk</h3><p>Pull over, step out and pop into real cafés, bakeries, chippies and clothes shops.</p></article>
+          <article><span class="ico" aria-hidden="true">💼</span><h3>Go to work</h3><p>Bus driver, cabbie, courier, postie, barista, tour guide, pizza rider, charger engineer or dog walker.</p></article>
+          <article><span class="ico" aria-hidden="true">🚇</span><h3>Take the Tube</h3><p>Walk into a real station and ride the Underground across town.</p></article>
+          <article><span class="ico" aria-hidden="true">🛩️</span><h3>Fly the Roadster</h3><p>Lift off over the Thames, past St Paul's and the Shard.</p></article>
+          <article><span class="ico" aria-hidden="true">🤖</span><h3>Let the car drive</h3><p>Pick a destination and self-driving takes you there, or summon your car to you.</p></article>
+        </div>
       </div>
     </section>
 
-    <section class="band" id="parents">
-      <div class="wrap two">
+    <section class="band together">
+      <div class="wrap split">
+        <figure class="shot phone-shot"><img src="/img/ll-phone.jpg" width="420" height="864" loading="lazy" alt="The phone in Live London, with a big widget for your car and apps for Maps, Jobs, Home, Car and Bag"></figure>
         <div>
-          <h2>Made for families</h2>
-          <p class="sub">City Drive is child friendly: no crashes that hurt anyone, and pedestrians hop out of the way. It runs on PARTYVERSE, so the same safety rules apply.</p>
+          <h2>Your phone runs it all</h2>
+          <p class="sub">A big widget shows where you are, your battery, your job and your home. Tap an app to search London, pick up a shift, check your car's cameras or see what's in your bag.</p>
         </div>
-        <ul class="ticks">
-          <li><b>Voice chat</b> only connects friends who've added each other, in the same game.</li>
-          <li><b>Parental controls</b> sit behind a PIN in Settings: chat, voice, new friends, public games and a daily time limit.</li>
-          <li><b>Battery saver</b> in Settings keeps phones and tablets cool.</li>
+      </div>
+    </section>
+
+    <section class="band" id="live">
+      <div class="wrap">
+        <h2>Places you can live</h2>
+        <p class="sub">Everyone gets a real home address. Move whenever you like.</p>
+        <ul class="atoz">
+          <li><span>Battersea</span><b>London</b></li><li><span>Bermondsey</span><b>London</b></li><li><span>Brixton</span><b>London</b></li><li><span>Camden Town</span><b>London</b></li><li><span>Chiswick</span><b>London</b></li><li><span>Clapham</span><b>London</b></li><li><span>Ealing</span><b>London</b></li><li><span>Fulham</span><b>London</b></li><li><span>Greenwich</span><b>London</b></li><li><span>Hackney</span><b>London</b></li><li><span>Hammersmith</span><b>London</b></li><li><span>Hampstead</span><b>London</b></li><li><span>Islington</span><b>London</b></li><li><span>Kensington</span><b>London</b></li><li><span>Maidenhead</span><b>Berks</b></li><li><span>Marylebone</span><b>London</b></li><li><span>Notting Hill</span><b>London</b></li><li><span>Peckham</span><b>London</b></li><li><span>Putney</span><b>London</b></li><li><span>Reading</span><b>Berks</b></li><li><span>Richmond</span><b>London</b></li><li><span>Shoreditch</span><b>London</b></li><li><span>Slough</span><b>Berks</b></li><li><span>Soho</span><b>London</b></li><li><span>Tooting</span><b>London</b></li><li><span>Walthamstow</span><b>London</b></li><li><span>Wimbledon</span><b>London</b></li><li><span>Windsor</span><b>Berks</b></li>
         </ul>
       </div>
     </section>
 
+    <section class="band together" id="families">
+      <div class="wrap split">
+        <div>
+          <h2>Accounts and families</h2>
+          <p class="sub">Sign in with a PARTYVERSE account, make a Live London account, or play as a guest. It's one account either way, and your coins, level, outfits and progress are saved to it.</p>
+          <p class="sub">Nobody gets hurt: pedestrians hop out of the way and cars just bump.</p>
+        </div>
+        <ul class="ticks">
+          <li><b>Private cities</b>Only people with your 5-letter code can join your city.</li>
+          <li><b>Chat</b>Text and quick chat only. No voice, no photos.</li>
+          <li><b>Guests welcome</b>Play without an account. No email needed.</li>
+          <li><b>Battery saver</b>A setting that keeps phones and tablets cool.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <details><summary>Do I need to download anything?</summary><p>No. Live London runs in any modern browser on phones, tablets and computers, and works with Xbox and PlayStation controllers.</p></details>
+        <details><summary>Is it free?</summary><p>Yes. Coins are earned in the game, never bought.</p></details>
+        <details><summary>My friend can't see me</summary><p>Check you're both in the same city (the name at the top of the screen). Players connect straight to each other, and a few school and office networks block that. Try again on home Wi-Fi or mobile data.</p></details>
+        <details><summary>Does my PARTYVERSE account work?</summary><p>Yes. Sign in with the same email and password.</p></details>
+        <details><summary>How do I contact you?</summary><p>Email <a href="mailto:partyverse@agentmail.to">partyverse@agentmail.to</a>.</p></details>
+      </div>
+    </section>
+
     <section class="final">
-      <svg class="plate small" viewBox="0 0 600 196" aria-hidden="true"><use href="#sign"/></svg>
-      <h2>The keys are in the car.</h2>
-      <a class="go" href="/play.html">Start driving</a>
+      <h2>The keys are in the car</h2>
+      <a class="btn go" href="/play">Start driving</a>
     </section>
   </main>
 
   <footer class="foot">
-    <p>City Drive is a game on <a href="https://party-verse-09i7.onrender.com/">PARTYVERSE</a>. Questions? <a href="mailto:partyverse@agentmail.to">partyverse@agentmail.to</a></p>
-    <p>© 2026 PARTYVERSE. A fictional city inspired by London; car designs are generic.</p>
+    <p>Live London. Questions? <a href="mailto:partyverse@agentmail.to">partyverse@agentmail.to</a></p>
+    <p>Map data © OpenStreetMap contributors. © 2026 Live London.</p>
   </footer>
   <script>
     const hdr = document.getElementById('top');
     addEventListener('scroll', () => hdr.classList.toggle('scrolled', scrollY > 30), { passive: true });
-  </script>
-<script>
-  (function () {
-    var v = document.getElementById('tourVideo'); if (!v) return;
-    document.querySelectorAll('.tour-chapters [data-t]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var go = function () { v.currentTime = +b.dataset.t; v.play().catch(function () {}); };
-        if (v.readyState >= 1) go(); else { v.preload = 'auto'; v.addEventListener('loadedmetadata', go, { once: true }); v.load(); }
-      });
-    });
-    v.addEventListener('timeupdate', function () {
-      var cur = null; document.querySelectorAll('.tour-chapters [data-t]').forEach(function (b) { if (v.currentTime + 0.2 >= +b.dataset.t) cur = b; });
-      document.querySelectorAll('.tour-chapters [data-t]').forEach(function (b) { b.classList.toggle('on', b === cur); });
-    });
-  })();
+    // the time in London, live
+    const clock = document.getElementById('clock');
+    const tick = () => { try { clock.textContent = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }).format(new Date()); } catch {} };
+    tick(); setInterval(tick, 15000);
   </script>
 </body>
 </html>

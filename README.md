@@ -232,3 +232,11 @@ tools/
 - Long trips are planned on the main-roads map (zoom 12), so you don't download every street on the way.
 - Traffic follows the real roads, keeps left, keeps to the limits and stops at red lights at real junctions.
 - Jobs pick real places on the server: real cafés, post offices, parcel lockers, pubs and house numbers.
+
+## City Drive runs on its own website
+- `citydrive/` is a full copy of the game (built with `npm run build:citydrive`; run it after changing the game). It signs in with the same
+  PARTYVERSE Appwrite accounts directly from the browser (the site is a Web platform in Appwrite).
+- It connects to the PARTYVERSE server for multiplayer. If that server can't be reached (asleep, suspended, offline) it switches to
+  **solo mode**: the same game code (`public/js/core/servercore.js`) runs inside the page (`core/localserver.js`), with progress saved on the device
+  (`core/localaccounts.js`); a signed-in player's first solo game starts from their real PARTYVERSE profile.
+- `server/server.js` is now just static files and WebSockets; the game rules live in `public/js/core/servercore.js`, shared by both.

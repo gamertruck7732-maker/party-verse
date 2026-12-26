@@ -80,12 +80,12 @@ if (!reduced) {
 tv.addEventListener('click', flip);
 
 // ---- live player count (only shown once there's a crowd) ----
-fetch('/api/stats').then(r => r.json()).then(s => {
+fetch((globalThis.PV_API || '') + '/api/stats').then(r => r.json()).then(s => {
   if (s.online >= 8) { $('liveText').textContent = `${s.online} people playing right now`; $('live').classList.remove('hidden'); }
 }).catch(() => {});
 
 // ---- leaderboard ----
-fetch('/api/leaderboard').then(r => r.json()).then(d => {
+fetch((globalThis.PV_API || '') + '/api/leaderboard').then(r => r.json()).then(d => {
   const rows = (Array.isArray(d) ? d : d.rows || d.players || []).slice(0, 5);
   if (!rows.length) return;
   const ol = $('boardList');

@@ -16,12 +16,14 @@ export class Auth {
   constructor() { this.enabled = false; this.user = null; }
   async init() {
     try {
-      const cfg = await fetch('/api/config').then(r => r.json());
+      const cfg = globalThis.PV_CONFIG || await fetch('/api/config').then(r => r.json());
       if (!cfg.auth) return this;
+      this.cfg = cfg;
       this.client = new Client().setEndpoint(cfg.endpoint).setProject(cfg.project);
       this.account = new Account(this.client);
       this.enabled = true;
       try { this.user = await this.account.get(); } catch { this.user = null; }
+      this.share();
     } catch (e) { console.warn('auth init failed', e); }
     return this;
   }
@@ -29,6 +31,7 @@ export class Auth {
     try {
       await this.account.createEmailPasswordSession({ email, password });
       this.user = await this.account.get();
+      this.share();
     } catch (e) { throw new Error(friendly(e)); }
   }
   async signUp(name, email, password) {
@@ -39,7 +42,15 @@ export class Auth {
   }
   async signOut() {
     try { await this.account.deleteSession({ sessionId: 'current' }); } catch { /* already gone */ }
-    this.user = null;
+    this.user = null; this.share();
+  }
+  // solo mode (no game server) signs in with the same account and reads the player's own profile to start from
+  share() {
+    globalThis.__pvAuthUser = this.user;
+    globalThis.__pvReadProfile = this.user ? async (id) => {
+      const db = this.cfg.db || 'partyverse', table = this.cfg.table || 'profiles';
+      return this.client.call('get', new URL(`${this.cfg.endpoint}/tablesdb/${db}/tables/${table}/rows/${encodeURIComponent(id)}`), { 'content-type': 'application/json' });
+    } : null;
   }
   async jwt() {
     const r = await this.account.createJWT();

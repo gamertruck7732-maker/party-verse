@@ -61,11 +61,12 @@
     </div>
   </main>
 
-  <iframe id="game" title="City Drive" allow="fullscreen; microphone; autoplay; clipboard-write; gamepad; screen-wake-lock" allowfullscreen></iframe>
+  <iframe id="game" name="game" title="City Drive" allow="fullscreen; microphone; autoplay; clipboard-write; gamepad; screen-wake-lock" allowfullscreen></iframe>
   <div class="back" id="back"><a href="/">← City Drive</a><a id="direct" target="_blank" rel="noopener">Open full page</a><button class="tab" aria-label="Show links" onclick="this.parentNode.classList.toggle('open')">›</button></div>
   <script>
-    // the game runs on PARTYVERSE, inside this page. ?go=1 drops you into the city; ?auth= opens sign-in first
-    const GAME = 'https://party-verse-09i7.onrender.com/play?mode=drive&go=1';
+    // the game runs on this site, with PARTYVERSE accounts. It plays online with the PARTYVERSE server when that's up,
+    // and in solo mode when it isn't. ?go=1 drops you into the city; ?auth= opens sign-in first
+    const GAME = '/game.html?mode=drive&go=1';
     const start = (how) => {
       const url = how === 'guest' ? GAME : `${GAME}&auth=${how}`;
       document.getElementById('game').src = url;

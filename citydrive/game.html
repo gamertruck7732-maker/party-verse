@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PARTYVERSE">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>PARTYVERSE</title>
+  <meta name="theme-color" content="#0a0f1a">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/google-sans-flex-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/style.css">
+  <script>
+    // Top loading bar: trickles while the game downloads, main.js finishes it once connected.
+    (function () {
+      var p = 0, busy = true, el = null;
+      function set(v) { p = Math.max(p, Math.min(100, v)); el = el || document.getElementById('topbarFill'); if (el) el.style.transform = 'scaleX(' + (p / 100) + ')'; }
+      var iv = setInterval(function () { if (p < 62) set(p + (62 - p) * 0.07 + 0.3); }, 120);
+      function done() { if (!busy) return; set(100); clearInterval(iv); setTimeout(function () { busy = false; document.body.classList.add('booted'); }, 380); }
+      window.__pvBoot = { get busy() { return busy; }, step: set, done: done };
+      document.addEventListener('DOMContentLoaded', function () { set(10); });
+      setTimeout(done, 15000);
+    })();
+  </script>
+  <script type="importmap">{ "imports": { "three": "/lib/three/three.module.js", "three/addons/": "/lib/addons/" } }</script>
+</head>
+<body>
+  <div class="topbar" id="topbar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="topbarFill"></i></div>
+  <div id="game"></div>
+
+  <div class="vignette"></div>
+  <!-- Home screen -->
+  <div id="menu">
+    <div class="home-top">
+      <div class="profile" id="profileCard" role="button" tabindex="0" aria-label="Your profile">
+        <div class="lvl-badge"><small>LV</small><span id="lvlNum">1</span></div>
+        <div class="pinfo">
+          <div class="pname" id="pName">Guest</div>
+          <div class="xpbar"><div id="xpFill" style="width:0%"></div></div>
+          <div class="psub" id="pSub">Tap to sign in and keep your coins</div>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <span class="live-chip" id="liveChip"><i></i><span id="liveText">Connecting</span></span>
+      <button class="cmdk" id="btnCmdk" aria-label="Quick commands"><span>Search</span><kbd id="cmdkKey">Ctrl K</kbd></button>
+      <button class="coin-pill" id="coinPill" aria-label="Coins: how to get more"><span class="ci">🪙</span><span id="coinNum">0</span><span class="pend" id="coinPend"></span><span class="plus">+</span></button>
+      <button class="icon-btn gift" id="btnGift" aria-label="Free gift">🎁<span class="gift-time" id="giftTime"></span></button>
+      <button class="icon-btn" id="btnSettingsHome" aria-label="Settings">⚙️</button>
+      <button class="icon-btn" id="btnMuteHome" aria-label="Sound">🔊</button>
+    </div>
+    <nav class="rail" aria-label="Menu">
+      <button id="navHome" class="on" data-key="H"><i>🏠</i><span>Home</span></button>
+      <button id="navFriends" data-key="F"><i>👥</i><span>Friends</span><b class="badge hidden" id="navFriendsBadge"></b></button>
+      <button id="btnAvatar" data-key="A"><i>🎨</i><span>Avatar</span></button>
+      <button id="btnQuests" data-key="Q"><i>📋</i><span>Quests</span><b class="badge hidden" id="questBadge"></b></button>
+      <button id="btnBoard" data-key="L"><i>🏆</i><span>Ranks</span></button>
+      <button id="btnGames" class="desk-only"><i>🎮</i><span>All maps</span></button>
+    </nav>
+    <main class="dash" id="dash">
+      <section class="hero" id="hero">
+        <div class="hero-art" id="heroArt"></div>
+        <div class="hero-copy">
+          <span class="hero-tag" id="heroTag">Featured</span>
+          <h1 id="heroName">City Drive</h1>
+          <p id="heroDesc">Free-roam a city at golden hour in electric cars. The Roadster can fly.</p>
+          <div class="hero-meta" id="heroMeta"></div>
+          <div class="hero-acts">
+            <button id="btnQuick" class="play-btn">PLAY</button>
+            <button id="btnCreate" class="btn"><span>👥 Play with friends</span></button>
+          </div>
+        </div>
+      </section>
+      <div class="shelf-head"><h2>Games</h2><span class="mode-desc"><b id="modeName">City Drive</b><span id="modeDesc"></span></span></div>
+      <div class="shelf" id="modePick" role="radiogroup" aria-label="Choose a game"></div>
+      <div class="join-row">
+        <div class="panel rooms">
+          <label class="lbl" for="codeInput">Have a room code?</label>
+          <div class="row"><input id="codeInput" maxlength="4" placeholder="CODE" class="code" aria-label="Room code" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="btn"><span>Join room</span></button></div>
+        </div>
+        <div id="connStatus">Connecting…</div>
+      </div>
+    </main>
+    <aside class="friends panel" id="friendsPanel" aria-label="Friends">
+      <div class="fr-head"><h3>Friends</h3><span id="frCount">No friends yet</span><button class="close fr-close" id="frClose" aria-label="Close friends">✕</button></div>
+      <div class="fr-coderow"><button class="fr-code" id="frCodeBtn" title="Copy your friend code"><span>Your friend code</span><b id="frCode">······</b><small>Copy</small></button><button id="frShare" class="btn small primary fr-share" title="Share a friend link or QR code">Share</button></div>
+      <div class="fr-add"><input id="frAddIn" maxlength="8" placeholder="Enter a friend code" autocomplete="off" autocapitalize="characters" aria-label="Friend code"><button id="frAddBtn" class="btn small primary">Add</button></div>
+      <ul class="fr-list" id="frReqs"></ul>
+      <ul class="fr-list" id="frList"></ul>
+      <p class="fr-safe">🛡️ Voice chat only connects you with friends you have both added. Parental controls live in ⚙️ Settings.</p>
+    </aside>
+  </div>
+
+  <!-- notifications (friend requests, invites) -->
+  <div class="notes" id="notes" aria-live="polite"></div>
+
+  <!-- voice chat strip -->
+  <div class="voice-strip hidden" id="voiceStrip"></div>
+  <button class="tbtn mic hidden" id="btnMic" aria-label="Hold to talk">🎙</button>
+
+  <!-- Share friend link -->
+  <div id="shareModal" class="modal hidden">
+    <div class="modal-card share-card">
+      <button class="close" data-close="shareModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Invite a friend</h2>
+      <p class="hint">Your friend scans the code or opens the link, then taps Add friend. You'll get the request to accept.</p>
+      <div class="share-qr"><img id="shareQr" alt="QR code for your friend link" width="200" height="200"><b id="shareCode">······</b></div>
+      <p class="share-link" id="shareLinkText"></p>
+      <div class="share-acts">
+        <button id="shareNative" class="btn primary">📤 Share…</button>
+        <button id="shareCopyLink" class="btn">🔗 Copy link</button>
+        <button id="shareCopyMsg" class="btn">💬 Copy message</button>
+        <button id="shareWa" class="btn">WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Developer programme -->
+  <div id="devModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="devModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Make a game for PARTYVERSE</h2>
+      <p class="hint">Games on PARTYVERSE come from approved developers. Apply, tell us about your game, and once it passes review we add it to the library for everyone to play with their friends.</p>
+      <ol class="dev-steps">
+        <li><b>Apply</b> by email with your name, age if you're under 18 (we'll need a parent to say yes), and links to anything you've made.</li>
+        <li><b>Pitch your game</b>: what players do, how many can play, and a screenshot or sketch.</li>
+        <li><b>Review</b>: every game is checked for safety and fun before it goes live.</li>
+      </ol>
+      <a class="btn primary wide" href="mailto:partyverse@agentmail.to?subject=PARTYVERSE%20developer%20application&body=Name%3A%0AAbout%20me%3A%0AMy%20game%20idea%3A%0ALinks%3A%0A">✉️ Apply at partyverse@agentmail.to</a>
+      <p class="hint">Questions about anything else? The same address reaches us.</p>
+    </div>
+  </div>
+
+  <!-- Parental controls -->
+  <div id="parentalModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="parentalModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Parental controls</h2>
+      <div id="parGate" class="hidden">
+        <p class="hint">Enter the parent PIN to change these settings.</p>
+        <div class="row"><input id="parPin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off"><button class="btn primary" id="parUnlock">Unlock</button></div>
+      </div>
+      <div id="parForm" class="hidden">
+        <label class="lbl" for="parChat">Text chat</label>
+        <select id="parChat"><option value="full">Typed and quick chat</option><option value="quick">Quick chat phrases only</option><option value="off">Off</option></select>
+        <label class="check"><input type="checkbox" id="parVoice"> Voice chat with friends</label>
+        <label class="check"><input type="checkbox" id="parFriends"> Send and receive friend requests</label>
+        <label class="check"><input type="checkbox" id="parPublic"> Play in public games with other players</label>
+        <label class="lbl" for="parLimit">Daily play time</label>
+        <select id="parLimit"><option value="0">No limit</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option><option value="180">3 hours</option></select>
+        <p class="hint" id="parUsed"></p>
+        <label class="lbl" for="parNewPin">Parent PIN</label>
+        <input id="parNewPin" type="password" inputmode="numeric" maxlength="8" placeholder="4 to 8 digits" autocomplete="new-password">
+        <p class="hint" id="parPinState"></p>
+        <button class="btn primary wide" id="parSave">Save controls</button>
+        <p class="hint" id="parWhere"></p>
+      </div>
+      <p class="error" id="parErr"></p>
+    </div>
+  </div>
+  <div id="timesUpModal" class="modal hidden">
+    <div class="modal-card">
+      <h2 class="mtitle">That's today's play time</h2>
+      <p class="hint">The daily limit set in parental controls has been reached. Come back tomorrow, or ask a parent to change it.</p>
+      <button class="btn wide" data-close="timesUpModal">OK</button>
+    </div>
+  </div>
+
+  <!-- Command palette (Ctrl/Cmd + K) -->
+  <div id="palette" class="palette-wrap hidden">
+    <div class="palette" role="dialog" aria-label="Quick commands">
+      <input id="palIn" placeholder="Type a command or a room code…" autocomplete="off" aria-label="Search commands">
+      <ul id="palList" role="listbox"></ul>
+      <div class="pfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
+  </div>
+
+  <!-- Profile: account + guest name -->
+  <div id="profileModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="profileModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Profile</h2>
+      <div id="guestName"><label class="lbl" for="nameInput">Your name</label><input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="nickname"></div>
+      <div id="account" class="account"></div>
+      <div class="row"><a href="/" class="btn ghost small"><span>About PARTYVERSE</span></a><a href="mailto:partyverse@agentmail.to" class="btn ghost small"><span>✉️ Contact us</span></a></div>
+    </div>
+  </div>
+
+  <!-- Coins: every way to earn -->
+  <div id="coinsModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="coinsModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Get coins</h2>
+      <div class="earn" id="earnList"></div>
+      <p class="hint" id="earnNote"></p>
+    </div>
+  </div>
+
+  <!-- Quests -->
+  <div id="questsModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="questsModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Daily quests</h2>
+      <div id="questBox" class="quests"></div>
+    </div>
+  </div>
+
+  <!-- Games -->
+  <div id="gamesModal" class="modal hidden">
+    <div class="modal-card wide lineup">
+      <button class="close" data-close="gamesModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">All 11 games</h2>
+      <ol id="lineupList"></ol>
+      <p class="lineup-note">Every show picks a few at random. Your mode decides which ones can come up.</p>
+    </div>
+  </div>
+
+  <!-- Sign in / sign up -->
+  <div id="authModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="authModal">✕</button>
+      <div class="tabs" id="authTabs">
+        <button data-mode="signin" class="tab sel">Sign in</button>
+        <button data-mode="signup" class="tab">Create account</button>
+      </div>
+      <form id="authForm">
+        <div id="authNameRow"><label class="lbl">Display name</label><input id="authName" maxlength="16" autocomplete="nickname"></div>
+        <label class="lbl">Email</label><input id="authEmail" type="email" autocomplete="email" required>
+        <label class="lbl">Password</label><input id="authPass" type="password" minlength="8" autocomplete="current-password" required>
+        <div id="authError" class="error"></div>
+        <button id="authSubmit" class="btn big green" type="submit">Sign in</button>
+      </form>
+      <ul class="perks">
+        <li>💾 Avatar, coins and stats saved to your account</li>
+        <li>🪙 500 coins to start, 150 every day, plus coins every round</li>
+        <li>🛍️ Unlock 70+ items in the shop</li>
+        <li>⭐ Level up for exclusive gear and a level badge</li>
+        <li>🏆 Get on the global leaderboard</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Avatar editor -->
+  <div id="editor" class="editor hidden">
+    <div class="ed-head">
+      <h2>Avatar</h2>
+      <div id="edCoins" class="coins"></div>
+      <button class="close" id="edClose">✕</button>
+    </div>
+    <div class="tabs scroll" id="edTabs"></div>
+    <div id="edBody" class="ed-body"></div>
+    <div id="edNote" class="ed-note"></div>
+    <div class="ed-foot">
+      <button id="edRandom" class="btn"><span>🎲 Random</span></button>
+      <button id="edReset" class="btn"><span>Undo</span></button>
+      <button id="edSave" class="btn green"><span>Save</span></button>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="settingsModal" aria-label="Close">✕</button>
+      <h2 class="mtitle">Settings</h2>
+      <label class="lbl">Theme</label>
+      <div class="theme-grid" id="themeGrid"></div>
+      <label class="lbl">Graphics</label>
+      <div class="seg" id="gfxSeg">
+        <button data-gfx="auto">Auto</button><button data-gfx="ultra">Ultra</button><button data-gfx="high">High</button><button data-gfx="balanced">Balanced</button><button data-gfx="saver">🔋 Saver</button>
+      </div>
+      <p class="hint" id="gfxHint">Auto picks the best setting for this device.</p>
+      <label class="lbl">Camera</label>
+      <div class="seg" id="camSeg"><button data-cam="on">Turns with you</button><button data-cam="off">Only when I drag</button></div>
+      <label class="lbl">Voice chat</label>
+      <div class="seg" id="voiceSeg"><button data-v="off">Off</button><button data-v="ptt">Push to talk (V)</button><button data-v="open">Open mic</button></div>
+      <p class="hint">Voice only connects with mutual friends in the same room.</p>
+      <button class="btn wide" id="btnParental">🛡️ Parental controls</button>
+    </div>
+  </div>
+
+  <!-- Leaderboard -->
+  <div id="lbModal" class="modal hidden">
+    <div class="modal-card">
+      <button class="close" data-close="lbModal">✕</button>
+      <h2 class="mtitle">🏆 Leaderboard</h2>
+      <ol id="lbList" class="lb"></ol>
+    </div>
+  </div>
+
+  <!-- Lobby HUD -->
+  <div id="lobby" class="hidden">
+    <div class="lobby-card">
+      <div class="room-head">
+        <div>
+          <div class="muted small" id="roomKind">Room</div>
+          <div class="room-code" id="roomCode">----</div>
+        </div>
+        <button id="btnCopy" class="btn small yellow"><span>Invite</span></button>
+        <button id="btnLobbyToggle" class="btn small toggle" aria-label="Show or hide lobby"><span>▾</span></button>
+      </div>
+      <div id="lobbyStatus" class="status"></div>
+      <div id="lobbyCity" class="lobby-city hidden">
+        <p>Everyone in this room spawns in the same city. You can:</p>
+        <ul><li>🚗 Drive, charge and fly the Roadster</li><li>🧑‍💼 Work shifts, from couriers to office jobs</li><li>🏠 Visit each other's houses and ride in each other's cars</li></ul>
+      </div>
+      <ul id="playerList" class="plist"></ul>
+      <div id="hostControls" class="hidden">
+        <label class="lbl" for="playlist">Mode or game</label>
+        <select id="playlist">
+          <optgroup label="Shows (elimination rounds)">
+          <option value="show">🏆 Classic Show</option>
+          <option value="races">🏁 Race Rush</option>
+          <option value="survival">🛡️ Survival Showdown</option>
+          <option value="chaos">🌀 Chaos</option>
+          </optgroup>
+          <optgroup label="Single game">
+          <option value="gauntlet">🌀 Spin Gauntlet</option>
+          <option value="skyhop">☁️ Skyhop</option>
+          <option value="tiledrop">⬡ Tile Drop</option>
+          <option value="bumper">💥 Bumper Brawl</option>
+          <option value="spin">🔄 Spin Cycle</option>
+          <option value="lava">🌋 Lava Climb</option>
+          <option value="bombtag">💣 Bomb Tag</option>
+          <option value="coinrush">🪙 Coin Rush</option>
+          <option value="doordash">🚪 Door Dash</option>
+          <option value="hammerhill">🔨 Hammer Hill</option>
+          <option value="blockparty">🧱 Block Party</option>
+          <option value="citydrive">🚗 City Drive (free roam)</option>
+          </optgroup>
+        </select>
+        <label class="check"><input type="checkbox" id="fillBots" checked> Fill empty spots with bots</label>
+        <button id="btnStart" class="btn green"><span>Start</span></button>
+      </div>
+      <div class="row"><button id="btnVoiceRoom" class="btn small"><span>🎙 Voice off</span></button><button id="btnFriendsRoom" class="btn small"><span>👥 Friends</span></button></div>
+        <div class="row"><button id="btnAvatar2" class="btn small blue"><span>🎨 Avatar</span></button><button id="btnLeave" class="btn small red"><span>Leave</span></button></div>
+    </div>
+  </div>
+
+  <!-- In-round HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div id="roundLabel" class="pill">Round 1</div>
+      <div id="timer" class="pill timer">2:00</div>
+      <div id="roundStat" class="pill">Qualified 0/6</div>
+    </div>
+    <div id="spectate" class="spectate hidden"></div>
+  </div>
+  <div id="banner" class="banner hidden"></div>
+
+  <!-- Round intro -->
+  <div id="intro" class="overlay hidden">
+    <div class="intro-card">
+      <div class="intro-head">
+        <div class="intro-icon" id="introIcon">🌀</div>
+        <div class="intro-titles">
+          <div id="introRound">Round 1</div>
+          <h2 id="introName">Spin Gauntlet</h2>
+        </div>
+        <span class="type-badge" id="introType">Race</span>
+      </div>
+      <p id="introDesc"></p>
+      <p class="twist hidden" id="introTwist"></p>
+      <div class="goal" id="introGoal"></div>
+      <div class="count" id="introCount"></div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="results" class="overlay hidden">
+    <div class="results-card">
+      <h2 id="resultsTitle">Round over</h2>
+      <div class="cols">
+        <div><h3 class="q">Qualified</h3><ul id="qualList"></ul></div>
+        <div><h3 class="e">Eliminated</h3><ul id="elimList"></ul></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Podium caption -->
+  <div id="podium" class="podium hidden">
+    <div class="crown">👑</div>
+    <div id="winnerName" class="winner"></div>
+    <div class="muted">wins the show!</div>
+  </div>
+
+  <!-- Chat -->
+  <div id="chat" class="hidden">
+    <div id="chatLog" aria-live="polite"></div>
+    <div class="quick" id="quickChat"></div>
+    <div class="chat-bar">
+      <input id="chatInput" maxlength="120" placeholder="Say something…" enterkeyhint="send" autocomplete="off">
+      <button id="chatSend" class="btn green small" aria-label="Send"><span>Send</span></button>
+      <button id="chatClose" class="btn small" aria-label="Close chat"><span>✕</span></button>
+    </div>
+    <div class="chat-hint" id="chatHint">Enter to chat, T for quick chat</div>
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch">
+    <div id="stickHint">Drag here to move</div>
+    <div id="stick"><div id="knob"></div></div>
+    <button id="btnChat" class="tbtn small" aria-label="Chat">💬<b class="badge hidden" id="chatBadge"></b></button>
+    <button id="btnEmote" class="tbtn small" aria-label="Emotes">😀</button>
+    <button id="btnPower" class="tbtn power" aria-label="Power"><span class="ico">💨</span><span class="cd"></span></button>
+    <button id="btnDive" class="tbtn" aria-label="Dive">DIVE</button>
+    <button id="btnJump" class="tbtn big" aria-label="Jump">JUMP</button>
+    <button id="btnFly" class="tbtn small fly" aria-label="Fly">✈️</button>
+  </div>
+
+  <div id="wallet" class="wallet hidden"></div>
+  <div id="abilities" class="abilities hidden"></div>
+  <!-- power + emotes (desktop shows the power chip; touch uses the button) -->
+  <div id="powerHud" class="power-hud hidden"><span class="key">Q</span><span class="ico">💨</span><span class="nm">Dash</span><span class="cd"></span></div>
+  <div id="emoteTray" class="emote-tray hidden"></div>
+  <div id="feed" class="feed"></div>
+  <div id="special" class="special hidden"></div>
+  <!-- City Drive HUD -->
+  <div class="drive-hud" id="driveHud">
+    <canvas id="minimap" class="minimap" width="168" height="168" aria-label="City map"></canvas>
+    <div class="speedo" id="speedo">
+      <div class="sp-row"><span class="sp-num" id="speedNum">0</span><span class="sp-unit">mph</span></div>
+      <div class="boost"><i id="boostFill"></i></div>
+      <div class="sp-sub"><button class="car-btn" id="carBtn" aria-label="Switch car"><span id="carName">Roadster</span> <kbd>C</kbd></button><span id="chargeTag" class="charge"></span></div>
+    </div>
+    <div class="drive-keys"><span><kbd>W</kbd><kbd>S</kbd> drive</span><span><kbd>A</kbd><kbd>D</kbd> steer</span><span><kbd>Space</kbd> drift</span><span><kbd>Shift</kbd> boost</span><span><kbd>Q</kbd> horn</span><span class="flykey"><kbd>F</kbd> fly (Roadster)</span><span class="flyonly"><kbd>Space</kbd><kbd>X</kbd> climb, dive</span><span class="lifekey"><kbd>E</kbd> get out</span><span class="lifekey"><kbd>M</kbd> maps, jobs</span><span class="lifekey"><kbd>P</kbd> self-driving</span><span class="footkey"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span><span class="footkey"><kbd>Shift</kbd> run</span><span class="footkey"><kbd>Space</kbd> jump</span><span class="footkey"><kbd>E</kbd> go in, get in</span><span class="footkey"><kbd>M</kbd> maps, jobs</span></div>
+  </div>
+  <button id="btnMute" class="mute" title="Sound">🔊</button>
+  <button id="btnSettings" class="mute settings" title="Settings" aria-label="Settings">⚙️</button>
+  <button id="btnFull" class="mute full hidden" title="Fullscreen">⛶</button>
+  <div id="rotate" class="rotate hidden">📱↻ Turn your phone sideways for the best view</div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script>window.PV_CONFIG = {"auth":true,"endpoint":"https://fra.cloud.appwrite.io/v1","project":"6b031a51002c29e9fa6c","db":"partyverse","table":"profiles"}; window.PV_SERVER = 'wss://party-verse-09i7.onrender.com/ws'; window.PV_API = 'https://party-verse-09i7.onrender.com'; window.PV_SOLO = true;</script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server/server.js",
     "setup:appwrite": "node tools/setup-appwrite.mjs",
-    "build:vendor": "esbuild tools/appwrite-entry.js --bundle --format=esm --platform=browser --minify --outfile=public/vendor/appwrite.js"
+    "build:vendor": "esbuild tools/appwrite-entry.js --bundle --format=esm --platform=browser --minify --outfile=public/vendor/appwrite.js",
+    "build:citydrive": "node scripts/build-citydrive.mjs"
   },
   "engines": {
     "node": ">=18"

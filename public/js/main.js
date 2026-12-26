@@ -27,6 +27,8 @@ const $ = (id) => document.getElementById(id);
 const world = new World($('game'));
 const input = new Input(world.canvas);
 const net = new Net();
+// the City Drive website falls back to solo mode when the PARTYVERSE server is down
+net.on('solo', () => setTimeout(() => { try { toast('Solo mode: the PARTYVERSE server is offline right now, so you\'re playing on your own. Coins and progress are saved on this device.', 9000); } catch {} document.body.classList.add('solo'); }, 2500));
 
 // ---------------- profile ----------------
 // Guests keep a local profile (free items only); signed-in players use their Appwrite profile.
@@ -435,7 +437,7 @@ async function showLeaderboard() {
   const ol = $('lbList');
   ol.innerHTML = '<li>Loading…</li>';
   try {
-    const rows = await fetch('/api/leaderboard').then(r => r.json());
+    const rows = await fetch((globalThis.PV_API || '') + '/api/leaderboard').then(r => r.json());
     ol.innerHTML = '';
     if (!Array.isArray(rows) || !rows.length) { ol.innerHTML = '<li>No winners yet. Be the first!</li>'; return; }
     rows.forEach(r => {
@@ -1369,7 +1371,7 @@ document.addEventListener('pointerdown', (e) => {
   b.appendChild(rp); setTimeout(() => rp.remove(), 600);
 });
 // live status chip: players online and your ping
-const pollStats = () => fetch('/api/stats').then(r => r.json()).then(st => { G.online = st.online; }).catch(() => {});
+const pollStats = () => fetch((globalThis.PV_API || '') + '/api/stats').then(r => r.json()).then(st => { G.online = st.online; }).catch(() => {});
 pollStats(); setInterval(pollStats, 15000);
 setInterval(() => {
   const ok = !!net.id, rtt = Math.round(net.rtt || 0);
@@ -1543,7 +1545,7 @@ net.connect().then(async () => {
   $('connStatus').textContent = 'Connected ✓';
   window.__pvBoot?.done();
   if (new URLSearchParams(location.search).get('create') === '1' && !new URLSearchParams(location.search).get('room')) {
-    history.replaceState(null, '', '/play');
+    history.replaceState(null, '', globalThis.PV_SOLO ? location.pathname : '/play');
     setTimeout(() => $('btnCreate').click(), 300);     // "Play with friends" from the website
   }
   sendHello();
@@ -1552,7 +1554,7 @@ net.connect().then(async () => {
   // links from the City Drive website (?mode=drive&go=1) start the game straight away
   { const qp = new URLSearchParams(location.search), wantAuth = qp.get('auth');
     if (qp.get('go') === '1' && !qp.get('room')) {
-      history.replaceState(null, '', '/play');
+      history.replaceState(null, '', globalThis.PV_SOLO ? location.pathname : '/play');
       const start = () => setTimeout(() => { if (G.mode === 'menu') $('btnQuick').click(); }, 400);
       // from the City Drive website: sign in or create a PARTYVERSE account first, then drive
       if ((wantAuth === 'signin' || wantAuth === 'signup') && auth.enabled && !account) {
@@ -1562,7 +1564,7 @@ net.connect().then(async () => {
     } }
   { const qp = new URLSearchParams(location.search), fc = qp.get('friend');   // friend link or QR code
     if (fc) {
-      history.replaceState(null, '', '/play');
+      history.replaceState(null, '', globalThis.PV_SOLO ? location.pathname : '/play');
       const t0 = Date.now(), wait = () => (social.state?.code || Date.now() - t0 > 6000) ? social.fromLink(fc, qp.get('n')) : setTimeout(wait, 150);
       wait();
     } }

@@ -1,0 +1,8 @@
+# City Drive backup on Netlify: the folder is the site, nothing to build
+[build]
+  publish = "."
+  command = ""
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600"

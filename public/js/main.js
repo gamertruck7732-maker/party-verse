@@ -1373,7 +1373,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 // live status chip: players online and your ping
 const pollStats = () => fetch((globalThis.PV_API || '') + '/api/stats').then(r => r.json()).then(st => { G.online = st.online; }).catch(() => {});
-pollStats(); setInterval(pollStats, 15000);
+if (!globalThis.PV_LOCAL) { pollStats(); setInterval(pollStats, 15000); }   // Live London has no server to ask
 setInterval(() => {
   const ok = !!net.id, rtt = Math.round(net.rtt || 0);
   $('liveChip').classList.toggle('bad', !ok);

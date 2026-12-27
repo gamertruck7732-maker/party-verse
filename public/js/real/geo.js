@@ -7,8 +7,12 @@ const R = 6378137, K = Math.cos(ORIGIN.lat * Math.PI / 180);      // metres per 
 const W = EXTENT * 2 ** Z;                                         // world width in tile pixels at zoom 14
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 const X0 = ORIGIN.lon * Math.PI / 180, Y0 = mercY(ORIGIN.lat);
-export const PX = 2 * Math.PI * R * K / W;                         // metres per tile pixel (about 0.37 m)
-export const TILE = PX * EXTENT;                                   // metres per zoom-14 tile (about 1.52 km)
+// The game's London is a little smaller than the real one, so places feel closer: one real kilometre is
+// SCALE km of game road. Positions, tiles and the place index all shrink together; road widths and
+// building heights are set in game metres, so they stay full size. Distances are shown in real km.
+export const SCALE = 0.85;
+export const PX = 2 * Math.PI * R * K / W * SCALE;                 // game metres per tile pixel (about 0.31 m)
+export const TILE = PX * EXTENT;                                   // metres per zoom-14 tile (about 1.3 km)
 
 // global tile pixels (zoom 14) <-> game metres
 const GX0 = (X0 + Math.PI) / (2 * Math.PI) * W, GY0 = (Math.PI - Y0) / (2 * Math.PI) * W;

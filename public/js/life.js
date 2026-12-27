@@ -4,12 +4,13 @@
 import * as THREE from 'three';
 import * as C from './real/compat.js';
 import { MapRender } from './real/maprender.js';
+import { SCALE } from './real/geo.js';
 import { CARS, carOf, setFlying, FLY_CEIL, buildCar } from './vehicle.js';
 import { buildInterior, roomKind, INSIDE_Y } from './interior.js';
 import { setSiren } from './audio.js';
 
 const MPH = 2.237;
-const RANGE = 27000;   // metres on a full battery
+const RANGE = 27000 * SCALE;   // game metres on a full battery: about 27 km on the map
 // turn arrows, drawn like a maps app
 function navArrow(dir, size = 34) {
   const P = { left: 'M15 30V17a5 5 0 0 0-5-5H6m0 0 5-5m-5 5 5 5', right: 'M9 30V17a5 5 0 0 1 5-5h4m0 0-5-5m5 5-5 5', u: 'M8 30V12a6 6 0 0 1 12 0v6m0 0-4-4m4 4 4-4', end: 'M12 3a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z', straight: 'M12 30V5m0 0-6 6m6-6 6 6' }[dir] || 'M12 30V5m0 0-6 6m6-6 6 6';
@@ -18,7 +19,8 @@ function navArrow(dir, size = 34) {
 const REMOTE_MPH = 25;             // top speed when you drive your car remotely               // metres on a full battery at normal speed
 const WALK = 1.9, RUN = 4.8;      // m/s
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fmtDist = (m) => m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 9500 ? 1 : 0)} km`;
+// game metres, shown as real distances (the game's London is SCALE times the real size)
+const fmtDist = (g) => { const m = g / SCALE; return m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 9500 ? 1 : 0)} km`; };
 const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 const UI = `

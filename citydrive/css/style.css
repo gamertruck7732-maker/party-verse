@@ -823,7 +823,7 @@ body.touch.life.driving .speedo { left: auto; right: calc(150px + env(safe-area-
 .ic.maps { background: linear-gradient(160deg, #8fe39b, #2f9d58); } .ic.jobs { background: linear-gradient(160deg, #a39bff, #5145d8); }
 .ic.home { background: linear-gradient(160deg, #ffd27a, #f08a24); } .ic.car { background: linear-gradient(160deg, #ff8b85, #d42c3a); }
 .ic.bag { background: linear-gradient(160deg, #8ad5ff, #1f7ad6); } .ic.style { background: linear-gradient(160deg, #ff9ed8, #c43a8f); }
-.ic.friends { background: linear-gradient(160deg, #7ef0de, #13998a); }
+.ic.pals { background: linear-gradient(160deg, #7ef0de, #13998a); }
 .ios-search { margin-top: auto; align-self: center; display: flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 999px; color: rgba(255, 255, 255, .85); font: 600 14px var(--font); cursor: pointer; }
 .ios-search span { font-size: 17px; }
 .ios-app { flex: 1; overflow: auto; padding: 0 16px 18px; scrollbar-width: none; }
@@ -1103,3 +1103,50 @@ body.touch .lf-nav { width: min(320px, calc(100vw - 120px)); }
 .lobby-city p { margin: 0 0 6px; opacity: .85; }
 .lobby-city ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 body.room-city #btnStart { background: linear-gradient(135deg, #ffd200, #ff9f1c); color: #1a1200; }
+
+/* ---- phones held sideways: a calmer, roomier driving screen ----
+   one row along the top (map, where you are, the city, settings), the speed under the settings,
+   your three shortcut buttons under the street name, and the middle of the screen left clear */
+@media (max-height: 520px) {
+  body.touch.life .hud-top { top: calc(8px + env(safe-area-inset-top)); }
+  body.touch.life #roundLabel, body.touch.life #roundStat, body.touch.life #timer { display: none; }
+  body.touch.life .mute { top: calc(8px + env(safe-area-inset-top)); width: 38px; height: 38px; border-radius: 11px; font-size: 15px; }
+  body.touch.life .mute.settings { right: calc(56px + env(safe-area-inset-right)); }
+  body.touch.life .mute.full { right: calc(98px + env(safe-area-inset-right)); }
+  body.touch.life.driving .minimap { left: calc(10px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); width: 88px; height: 88px; border-radius: 14px; }
+  body.touch.life .lf-where { left: calc(106px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); max-width: min(210px, 30vw); padding: 5px 10px 6px; border-radius: 12px; }
+  body.touch.life .lf-where b { font-size: 12.5px; } body.touch.life .lf-where span { font-size: 11px; }
+  body.touch.life .lf-batt { font-size: 11px; }
+  body.touch.life .lf-btns { left: calc(106px + env(safe-area-inset-left)); top: calc(78px + env(safe-area-inset-top)); bottom: auto; gap: 6px; flex-direction: row; }
+  body.touch.life .lf-btns .tbtn { width: 38px; height: 38px; font-size: 17px; }
+  body.touch.life.driving .speedo { left: auto; transform: none; right: calc(10px + env(safe-area-inset-right)); top: calc(52px + env(safe-area-inset-top)); width: 150px; padding: 4px 10px 6px; border-radius: 14px; }
+  body.touch.life.driving .speedo #speedNum, body.touch.life.driving .speedo .speed-num { font-size: 26px; }
+  body.touch.life #btnFly { left: auto; top: calc(52px + env(safe-area-inset-top)); right: calc(168px + env(safe-area-inset-right)); width: 40px; height: 40px; }
+  body.touch.life .limit-sign { left: auto; bottom: auto; right: calc(168px + env(safe-area-inset-right)); top: calc(98px + env(safe-area-inset-top)); width: 40px; height: 40px; border-width: 5px; }
+  body.touch.life .limit-sign b { font-size: 15px; }
+  body.touch.life .lf-job, body.touch.life .lf-nav.hidden ~ .lf-job { left: calc(10px + env(safe-area-inset-left)); top: calc(124px + env(safe-area-inset-top)); width: 190px; padding: 6px 10px; }
+  body.touch.life .lf-nav { width: min(300px, 44vw); bottom: calc(8px + env(safe-area-inset-bottom)); }
+  body.touch.life .lf-prompt { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  body.touch.life #chatLog { top: auto; bottom: calc(120px + env(safe-area-inset-bottom)); left: calc(180px + env(safe-area-inset-left)); max-width: 34vw; }
+}
+@media (max-height: 380px) {
+  body.touch.life #lfArea { display: none; }
+  body.touch.life.driving .minimap { width: 72px; height: 72px; }
+  body.touch.life .lf-where, body.touch.life .lf-btns { left: calc(90px + env(safe-area-inset-left)); }
+  body.touch.life .lf-btns { top: calc(52px + env(safe-area-inset-top)); }
+}
+/* the phone, sideways on a small screen: widget and apps side by side, smaller titles */
+@media (max-height: 520px) {
+  .ios-home { flex-wrap: nowrap; gap: 14px; padding: 10px 14px; align-items: flex-start; }
+  .ios-xl { flex: 1 1 56%; padding: 12px; gap: 8px; border-radius: 22px; min-width: 0; }
+  .ios-apps { flex: 1 1 44%; gap: 10px 6px; min-width: 0; padding-right: 40px; }
+  .ios-apps .ic { width: min(52px, 100%); font-size: 24px; }
+  .ios-apps button { font-size: 10.5px; gap: 4px; }
+  .xl-top b { font-size: 17px; } .xl-ring { width: 48px; height: 48px; }
+  .xl-rows button { padding: 7px 9px; gap: 2px; border-radius: 14px; }
+  .xl-rows b { font-size: 12.5px; } .xl-rows small { font-size: 11px; } .xl-rows i { font-size: 15px; }
+  .ios-search { display: none; }
+  .ios-title { font-size: 24px; margin: 0 0 4px; } .ios-app .ph-batt { display: none; }
+  .ios-nav { padding: 0; } .ios-nav button { font-size: 14px; padding: 4px 0; }
+  .ios-bar { margin: 4px 0; }
+}

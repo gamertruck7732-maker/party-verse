@@ -46,7 +46,7 @@ const UI = `
         <button data-app="car" role="listitem"><i class="ic car">🚗</i><span>Car</span></button>
         <button data-app="bag" role="listitem"><i class="ic bag">🎒</i><span>Bag</span></button>
         <button data-app="style" role="listitem"><i class="ic style">👕</i><span>Wardrobe</span></button>
-        <button data-app="friends" role="listitem" class="ios-friends hidden"><i class="ic friends">👥</i><span>Friends</span></button>
+        <button data-app="friends" role="listitem" class="ios-friends hidden"><i class="ic pals">👥</i><span>Friends</span></button>
       </div>
       <button class="ios-search" id="iosSearch"><span aria-hidden="true">⌕</span> Search London</button>
     </div>

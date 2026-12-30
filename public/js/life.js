@@ -684,6 +684,8 @@ export class Life {
     this.$('speedo').classList.toggle('low-batt', this.battery < 0.15);
     // the battery chip: always on screen, in the car or on foot, on every device
     this.$('lfBattBar').style.width = `${Math.max(2, pct)}%`;
+    // the same battery, big, in the speedometer (phones show it there)
+    const sb = this.$('spBattBar'); if (sb) { sb.style.width = `${Math.max(2, pct)}%`; sb.className = pct < 20 ? 'low' : pct < 40 ? 'mid' : ''; this.$('spBattTxt').innerHTML = c.charging ? `<b>⚡ ${pct}%</b> charging` : `<b>${pct}%</b> ${fmtDist(this.battery * RANGE)}`; }
     this.$('lfBattTxt').textContent = c.charging ? `⚡ ${pct}% · charging` : `${pct}% · ${fmtDist(this.battery * RANGE)}${this.onFoot ? ' (car)' : ''}`;
     const bt = this.$('lfBatt'); bt.classList.toggle('low', this.battery < 0.2); bt.classList.toggle('crit', this.battery < 0.08); bt.classList.toggle('chg', !!c.charging);
     this.$('speedo').classList.toggle('charging', !!c.charging);

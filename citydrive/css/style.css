@@ -1150,3 +1150,40 @@ body.room-city #btnStart { background: linear-gradient(135deg, #ffd200, #ff9f1c)
   .ios-nav { padding: 0; } .ios-nav button { font-size: 14px; padding: 4px 0; }
   .ios-bar { margin: 4px 0; }
 }
+/* the battery inside the speedometer: only on touch screens, in the city */
+.sp-batt { display: none; }
+body.touch.life .sp-batt { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.sp-batt i { position: relative; flex: none; width: 34px; height: 16px; border-radius: 4px; border: 2px solid rgba(255, 255, 255, .85); padding: 1px; }
+.sp-batt i::after { content: ''; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .85); }
+.sp-batt i b { display: block; height: 100%; border-radius: 2px; background: #36e3a1; }
+.sp-batt i b.mid { background: #ffc94a; } .sp-batt i b.low { background: #ff4d4d; }
+.sp-batt span { font-size: 13px; color: rgba(255, 255, 255, .8); white-space: nowrap; } .sp-batt span b { font-size: 17px; color: #fff; margin-right: 2px; }
+
+/* phones held sideways: even, non-overlapping controls; speed and battery big and clear */
+@media (max-height: 520px) {
+  body.touch.life #btnPower { display: none !important; }                      /* no horn button on phones */
+  body.touch.life .lf-where .lf-batt { display: none; }                         /* battery lives in the speedometer */
+  body.touch.life.on-foot .lf-where .lf-batt { display: flex; }                 /* ...except on foot, when that's hidden */
+  body.touch.life.driving .speedo { width: 168px; padding: 6px 12px 8px; background: rgba(10, 14, 28, .82); }
+  body.touch.life.driving .speedo .sp-num { font-size: 34px; line-height: 1; }
+  body.touch.life.driving .speedo .sp-unit { font-size: 13px; }
+  body.touch.life.driving .speedo .boost { height: 4px; margin: 5px 0 0; }
+  body.touch.life.driving .speedo .sp-sub { display: none; }                    /* switch car from the phone's Car app */
+  /* right-hand controls on one grid: Boost in the corner, Drift beside it, chat and car menu stacked above Boost,
+     fly above Drift, all 12px apart */
+  body.touch.life #btnJump { right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); width: 88px; height: 88px; }
+  body.touch.life #btnDive { right: calc(116px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); width: 64px; height: 64px; }
+  body.touch.life #btnChat { right: calc(36px + env(safe-area-inset-right)); bottom: calc(116px + env(safe-area-inset-bottom)); top: auto; width: 48px; height: 48px; }
+  body.touch.life #btnEmote { right: calc(36px + env(safe-area-inset-right)); bottom: calc(176px + env(safe-area-inset-bottom)); top: auto; width: 48px; height: 48px; }
+  body.touch.life #btnFly { right: calc(124px + env(safe-area-inset-right)); bottom: calc(104px + env(safe-area-inset-bottom)); top: auto; width: 48px; height: 48px; }
+  body.touch.life .limit-sign { right: calc(194px + env(safe-area-inset-right)); top: calc(52px + env(safe-area-inset-top)); width: 44px; height: 44px; }
+  body.touch.life.on-foot #btnChat { bottom: calc(116px + env(safe-area-inset-bottom)); }
+}
+@media (max-height: 380px) {
+  body.touch.life #btnJump { width: 80px; height: 80px; }
+  body.touch.life #btnDive { right: calc(108px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 60px; height: 60px; }
+  body.touch.life #btnChat { right: calc(34px + env(safe-area-inset-right)); bottom: calc(106px + env(safe-area-inset-bottom)); width: 44px; height: 44px; }
+  body.touch.life #btnEmote { right: calc(34px + env(safe-area-inset-right)); bottom: calc(160px + env(safe-area-inset-bottom)); width: 44px; height: 44px; }
+  body.touch.life #btnFly { right: calc(116px + env(safe-area-inset-right)); bottom: calc(94px + env(safe-area-inset-bottom)); width: 44px; height: 44px; }
+  body.touch.life.driving .speedo .sp-num { font-size: 30px; }
+}

@@ -838,9 +838,9 @@ body.touch.life.driving .speedo { left: auto; right: calc(150px + env(safe-area-
 .ios-app .ph-chips button { border: 0; background: rgba(118, 118, 128, .24); }
 .ios-app .ph-list button, .ios-app .job, .ios-app .pj-mine { border: 0; background: rgba(255, 255, 255, .06); border-radius: 14px; }
 .ios-app .ph-map { border-radius: 18px; border: 0; max-height: none; }
-.ios-app [data-pane="maps"]:not(.hidden) { display: flex; flex-direction: column; }
-.ios-app [data-pane="maps"] .ph-map { order: 1; margin-top: 10px; } .ios-app [data-pane="maps"] .ph-chips { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 10px -16px 0; padding: 0 16px; }
-.ios-app [data-pane="maps"] .ph-chips button { flex: none; } .ios-app [data-pane="maps"] .ph-list { order: 3; } .ios-app [data-pane="maps"] .ph-voice { order: 4; }
+#phone .ios-app [data-pane="maps"]:not(.hidden) { display: flex; flex-direction: column; }
+#phone .ios-app [data-pane="maps"] .ph-map { order: 1; margin-top: 10px; } .ios-app [data-pane="maps"] .ph-chips { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 10px -16px 0; padding: 0 16px; }
+#phone .ios-app [data-pane="maps"] .ph-chips button { flex: none; } .ios-app [data-pane="maps"] .ph-list { order: 3; } .ios-app [data-pane="maps"] .ph-voice { order: 4; }
 @media (max-width: 560px) { .ios-close { right: 8px; top: -48px; } }
 @media (prefers-reduced-motion: reduce) { .ios-apps .ic { transition: none; } }
 .ph-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, .05); border: 1px solid var(--hair); margin: 0 40px 14px 0; }
@@ -894,12 +894,6 @@ body.touch .lf-nav.hidden ~ .lf-job, body.touch .lf-job { left: calc(14px + env(
   .ios-island, .ios-status { display: none; }
   .ios-home { flex-direction: row; flex-wrap: wrap; align-content: flex-start; } .ios-xl { flex: 1 1 300px; } .ios-apps { flex: 1 1 300px; align-content: start; }
   .ios-close { right: 8px; top: 8px; z-index: 3; }
-  #phone [data-pane="maps"]:not(.hidden) { display: grid; grid-template-columns: 1fr minmax(200px, 42vh); grid-template-rows: auto auto 1fr auto; gap: 8px 14px; }
-  #phone [data-pane="maps"] .ph-q { grid-column: 1; }
-  #phone [data-pane="maps"] .ph-chips { grid-column: 1; margin: 0; }
-  #phone [data-pane="maps"] .ph-list { grid-column: 1; margin: 0; max-height: 40vh; overflow: auto; }
-  #phone [data-pane="maps"] .ph-map { grid-column: 2; grid-row: 1 / 5; max-height: 78vh; width: 100%; }
-  #phone [data-pane="maps"] .ph-voice { grid-column: 1; margin: 0; }
   .ph-tabs { margin-bottom: 8px; } .ph-tabs button { padding: 6px; }
   .ph-chips button { padding: 5px 9px; font-size: 12px; }
 }
@@ -1187,3 +1181,35 @@ body.touch.life .sp-batt { display: flex; align-items: center; gap: 8px; margin-
   body.touch.life #btnFly { right: calc(116px + env(safe-area-inset-right)); bottom: calc(94px + env(safe-area-inset-bottom)); width: 44px; height: 44px; }
   body.touch.life.driving .speedo .sp-num { font-size: 30px; }
 }
+/* ---- the phone is held sideways (landscape) on every screen ---- */
+.ios-frame { height: auto; width: min(94vw, 980px, calc(90vh * 19.5 / 9)); aspect-ratio: 19.5 / 9; border-radius: 46px; padding: 11px; }
+.ios-frame::before { inset: 11px; border-radius: 36px; }
+.ios-island { left: 22px; top: 50%; margin: -52px 0 0; width: 30px; height: 104px; }
+.ios-status { padding: 4px 34px 0 66px; height: 34px; font-size: 14px; }
+.ios-home { flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 18px; padding: 6px 30px 6px 66px; }
+.ios-xl { flex: 1 1 54%; min-width: 0; padding: 14px 16px; gap: 10px; align-content: start; }
+.ios-side { flex: 1 1 46%; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.ios-apps { flex: none; padding: 0 2px; gap: 14px 10px; }
+.ios-search { margin-top: auto; align-self: stretch; justify-content: center; display: flex; }
+.ios-app { padding: 0 30px 14px 66px; }
+.ios-title { font-size: 28px; }
+.ios-close { top: 4px; right: -52px; }
+@media (max-width: 760px), (max-height: 520px) {
+  .ios-frame { width: min(97vw, calc(96vh * 19.5 / 9)); max-height: 96vh; border-radius: 30px; padding: 8px; }
+  .ios-frame::before { inset: 8px; border-radius: 24px; }
+  .ios-island { left: 14px; width: 22px; height: 76px; margin-top: -38px; display: block; }
+  .ios-status { display: none; }
+  .ios-home { padding: 12px 44px 6px 48px; gap: 12px; }
+  .ios-app { padding: 10px 44px 10px 48px; }
+  .ios-close { top: 10px; right: 10px; z-index: 3; width: 32px; height: 32px; }
+  .ios-search { display: none; }
+}
+.ios-frame > .ios-island { position: absolute; z-index: 2; }
+/* Maps, sideways: the map on the left filling the height, search and results on the right */
+#phone .ios-app [data-pane="maps"]:not(.hidden) { display: grid; grid-template-columns: min(48%, 56vh) minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 10px 14px; align-items: start; }
+#phone .ios-app [data-pane="maps"] .ph-map { grid-column: 1; grid-row: 1 / span 4; margin: 0; width: 100%; height: auto; aspect-ratio: 1; }
+#phone .ios-app [data-pane="maps"] > :not(.ph-map) { grid-column: 2; min-width: 0; }
+#phone .ios-app [data-pane="maps"] .ph-chips { margin: 0; padding: 0; }
+#phone .ios-app [data-pane="maps"] .ph-list { max-height: none; }
+#phone .ios-app [data-pane="maps"] .ph-voice { margin: 0; } #phone .ph-voice input { width: 18px; height: 18px; flex: none; }
+@media (max-height: 520px) { #phone .ios-app [data-pane="maps"] .ph-map { position: sticky; top: 0; } }

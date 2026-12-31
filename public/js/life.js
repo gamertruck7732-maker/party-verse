@@ -36,10 +36,11 @@ const UI = `
 </div>
 <div id="phone" class="modal hidden"><div class="modal-card phone-card ios">
   <div class="ios-frame" id="iosFrame">
-    <div class="ios-status"><b id="iosTime">9:41</b><i class="ios-island" aria-hidden="true"></i><span class="ios-sb"><span class="ios-sig" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="iosBattPct"></span><span class="ios-batt" aria-hidden="true"><i id="iosBattFill"></i></span></span></div>
+    <i class="ios-island" aria-hidden="true"></i>
+    <div class="ios-status"><b id="iosTime">9:41</b><span class="ios-sb"><span class="ios-sig" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="iosBattPct"></span><span class="ios-batt" aria-hidden="true"><i id="iosBattFill"></i></span></span></div>
     <div class="ios-home" id="iosHome">
       <section class="ios-xl" id="iosWidget" aria-label="Your car and where you are"></section>
-      <div class="ios-apps" role="list">
+      <div class="ios-side"><div class="ios-apps" role="list">
         <button data-app="maps" role="listitem"><i class="ic maps">🧭</i><span>Maps</span></button>
         <button data-app="jobs" role="listitem"><i class="ic jobs">💼</i><span>Jobs</span></button>
         <button data-app="home" role="listitem"><i class="ic home">🏠</i><span>Home</span></button>
@@ -48,7 +49,7 @@ const UI = `
         <button data-app="style" role="listitem"><i class="ic style">👕</i><span>Wardrobe</span></button>
         <button data-app="friends" role="listitem" class="ios-friends hidden"><i class="ic pals">👥</i><span>Friends</span></button>
       </div>
-      <button class="ios-search" id="iosSearch"><span aria-hidden="true">⌕</span> Search London</button>
+      <button class="ios-search" id="iosSearch"><span aria-hidden="true">⌕</span> Search London</button></div>
     </div>
     <div class="ios-app hidden" id="iosApp">
       <header class="ios-nav"><button id="iosBack" aria-label="Back to the home screen">‹ Home</button></header>

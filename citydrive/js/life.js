@@ -733,7 +733,7 @@ export class Life {
       const m = sp.material, t = tex(pl); if (m.map !== t) { m.map = t; m.needsUpdate = true; }
       const k = pl.dist < 25 ? 1 : 1 + (pl.dist - 25) / 60;            // a little bigger further away so the name stays readable
       const f = this.front(pl);
-      sp.scale.set(5.2 * k, 1.3 * k, 1); sp.position.set(f.x, 3.4 + (i % 3) * 0.15, f.z);
+      sp.scale.set(4.6 * k, 1.15 * k, 1); sp.position.set(f.x, 2.9 + (i % 3) * 0.15, f.z);
       m.opacity = Math.min(1, 1.6 - pl.dist / 120);
     });
     // the door of the building you'd walk into

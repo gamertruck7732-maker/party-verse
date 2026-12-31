@@ -5,7 +5,7 @@ body.ll {
   --tint: 246, 179, 59;
 }
 /* the platform bits Live London doesn't use */
-body.ll #navFriends, body.ll #btnBoard, body.ll #btnGames, body.ll #friendsPanel, body.ll .shelf-head, body.ll #modePick,
+body.ll #btnBoard, body.ll #btnGames, body.ll #friendsPanel, body.ll .shelf-head, body.ll #modePick,
 body.ll #btnCreate, body.ll #liveChip, body.ll #btnCmdk, body.ll .join, body.ll #codeInput, body.ll #btnJoin, body.ll #connStatus { display: none !important; }
 body.ll .hero-tag { background: var(--ll-red); color: #fff; }
 body.ll .play-btn { background: var(--ll-amber); color: var(--ll-amber-ink); box-shadow: 0 6px 0 #a8741a; }
@@ -58,3 +58,22 @@ body.ll:has(.modal:not(.hidden)) .ll-city { display: none; }
   .ll-sheet h3 { font-size: 22px; } .ll-note { margin: 4px 0 8px; font-size: 13px; }
   .ll-people li { padding: 6px 10px; } .ll-btn { padding: 10px 12px; font-size: 14px; } .ll-join input { padding: 9px 10px; }
 }
+/* friends */
+.ll-friends { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.ll-friends h4 { margin: 0 0 8px; font: 800 20px 'Barlow Condensed', var(--display); }
+.ll-mycode { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .05); margin-bottom: 8px; }
+.ll-mycode span { color: var(--ll-slate); font-size: 13px; flex: 1; } .ll-mycode b { font: 800 22px 'Barlow Condensed', var(--display); letter-spacing: .14em; color: var(--ll-amber); }
+.ll-mini { border: 0; border-radius: 9px; padding: 6px 10px; background: rgba(255, 255, 255, .12); color: var(--ll-fog); font: 700 12.5px var(--font); cursor: pointer; flex: none; }
+.ll-mini.go { background: var(--ll-amber); color: var(--ll-amber-ink); } .ll-mini.x { background: none; color: var(--ll-slate); padding: 6px; }
+.ll-mini:focus-visible { outline: 2px solid var(--ll-amber); outline-offset: 2px; }
+.ll-people li .ll-mini { margin-left: auto; } .ll-people li em { margin-left: auto; font-style: normal; font-size: 12px; color: #34c759; }
+.ll-flist { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 3px; }
+.ll-flist li { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+.ll-flist li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; } .ll-flist b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-flist small { font-size: 12px; color: var(--ll-slate); }
+.ll-flist .dot { width: 8px; height: 8px; border-radius: 50%; background: #34c759; flex: none; } .ll-flist .dot.off { background: #5b6377; }
+.ll-flist li.empty { color: var(--ll-slate); font-size: 13px; background: none; padding: 4px 0; }
+.ll-invite { position: fixed; z-index: 70; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+  padding: 10px 10px 10px 16px; border-radius: 18px; background: rgba(14, 19, 38, .95); border: 1px solid rgba(246, 179, 59, .45); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); color: var(--ll-fog); font: 500 14px var(--font); }
+.ll-invite .ll-btn { width: auto; padding: 9px 16px; }
+body.ll #btnVoiceRoom { display: none; } body.ll #btnFriendsRoom { flex: 1; }

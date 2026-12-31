@@ -20,7 +20,7 @@ export class Peers {
     this.onchange = null;            // called when someone joins or leaves
   }
   get count() { let n = 0; for (const p of this.peers.values()) if (p.open) n++; return n; }
-  list() { return [...this.peers.values()].filter(p => p.open && p.info).map(p => ({ id: p.id, name: p.info.name })); }
+  list() { return [...this.peers.values()].filter(p => p.open && p.info).map(p => ({ id: p.id, name: p.info.name, code: p.info.code })); }
 
   // ---------- Appwrite: the introductions table ----------
   url(path) { const c = this.auth.cfg; return new URL(`${c.endpoint}/tablesdb/${c.db || 'partyverse'}/tables/ll_signal${path}`); }
@@ -153,7 +153,7 @@ export class Peers {
       this.room = m;
       const meP = m.players.find(p => p.id === this.net.id);
       if (meP) {
-        const info = { name: meP.name, avatar: meP.avatar, level: meP.level, verified: meP.verified };
+        const info = { name: meP.name, avatar: meP.avatar, level: meP.level, verified: meP.verified, code: this.friendCode || '' };
         if (JSON.stringify(info) !== JSON.stringify(this.myInfo)) { this.myInfo = info; this.all({ t: 'hi', ...info }); }
       }
       return this.mixRoom(m);
@@ -180,7 +180,7 @@ export class Peers {
     switch (m.t) {
       case 'hi': {
         const first = !p.info;
-        p.info = { name: String(m.name || 'Player').replace(/[<>]/g, '').slice(0, 16), avatar: m.avatar, level: m.level | 0, verified: !!m.verified };
+        p.info = { name: String(m.name || 'Player').replace(/[<>]/g, '').slice(0, 16), avatar: m.avatar, level: m.level | 0, verified: !!m.verified, code: String(m.code || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6) };
         if (first) this.emit({ t: 'chat', sys: true, text: `${p.info.name} joined the city` });
         this.remix(); break;
       }

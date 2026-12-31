@@ -159,6 +159,7 @@ function buildMenu() {
 
   $('btnLeave').onclick = () => { net.send({ t: 'leave' }); };
   $('btnCopy').onclick = () => {
+    if (globalThis.__liveInvite) return globalThis.__liveInvite();
     const url = `${location.origin}/play?room=${G.room.code}`;
     navigator.clipboard?.writeText(url).then(() => toast('Invite link copied!'), () => toast(url));
   };
@@ -469,8 +470,9 @@ const show = (id, on) => $(id).classList.toggle('hidden', !on);
 function renderLobby() {
   const r = G.room;
   if (!r) return;
-  $('roomCode').textContent = r.code;
-  $('roomKind').textContent = r.public ? 'Public room' : 'Private room';
+  const L = globalThis.__live;     // Live London: the room is the city you're in, not the game's own room
+  if (L) { const pub = !L.city || L.city === 'LONDON'; $('roomCode').textContent = pub ? 'Public' : L.city; $('roomKind').textContent = pub ? 'Public London' : 'Private city code'; }
+  else { $('roomCode').textContent = r.code; $('roomKind').textContent = r.public ? 'Public room' : 'Private room'; }
   const list = $('playerList');
   list.innerHTML = '';
   r.players.filter(p => !p.bot || r.state !== 'lobby').forEach(p => {

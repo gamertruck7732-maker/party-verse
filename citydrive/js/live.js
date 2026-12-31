@@ -11,6 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 export async function startLive({ net, auth, toast, social, life, city }) {
   const peers = new Peers(net, auth);
   net.mix = peers;
+  globalThis.__live = peers;
   const isPrivate = () => peers.city && peers.city !== PUBLIC;
   // people in your private city count as friends (they can get in your car and knock on your door)
   const was = social?.isFriend?.bind(social) || (() => false);
@@ -29,27 +30,34 @@ export async function startLive({ net, auth, toast, social, life, city }) {
     const n = peers.count + 1, name = isPrivate() ? `City ${peers.city}` : 'Public London';
     pill.innerHTML = `<i class="${peers.count ? 'on' : ''}"></i><b>${name}</b><span>${n === 1 ? 'Just you' : n + ' here'}</span>`;
     if (sheet.classList.contains('hidden')) return;
-    const people = peers.list();
-    sheet.innerHTML = `
+    // the sheet is built once; only its changing parts are redrawn, so a code being typed is never wiped
+    if (!sheet.firstChild) sheet.innerHTML = `
       <div class="ll-grab"></div>
-      <header><h3>${name}</h3><button class="ll-x" data-act="close" aria-label="Close">✕</button></header>
+      <header><h3 data-r="name"></h3><button class="ll-x" data-act="close" aria-label="Close">✕</button></header>
+      <div data-r="body"></div>
+      <form class="ll-join" data-act="join"><input maxlength="5" placeholder="Friend's city code" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="City code"><button class="ll-btn">Join</button></form>
+      <div data-r="foot"></div>
+      <p class="ll-note small">Players connect straight to each other. A few school and office networks block this.</p>`;
+    const people = peers.list();
+    sheet.querySelector('[data-r=name]').textContent = name;
+    sheet.querySelector('[data-r=body]').innerHTML = `
       <p class="ll-note">${isPrivate() ? 'Only people with your code can join this city.' : `Everyone playing Live London right now, up to ${MAX_PEERS} at a time.`}</p>
       <ul class="ll-people"><li><span class="dot me"></span>You</li>${people.map(p => `<li><span class="dot"></span>${esc(p.name)}</li>`).join('')}</ul>
       ${isPrivate() ? `<div class="ll-code"><span>City code</span><b>${peers.city}</b></div>` : ''}
-      <button class="ll-btn primary" data-act="invite">${isPrivate() ? 'Share invite link' : 'Make a private city and invite friends'}</button>
-      <form class="ll-join" data-act="join"><input maxlength="5" placeholder="Friend's city code" autocapitalize="characters" autocomplete="off" aria-label="City code"><button class="ll-btn">Join</button></form>
-      ${isPrivate() ? '<button class="ll-btn ghost" data-act="public">Back to public London</button>' : ''}
-      <p class="ll-note small">Players connect straight to each other. A few school and office networks block this.</p>`;
+      <button class="ll-btn primary" data-act="invite">${isPrivate() ? 'Share invite link' : 'Make a private city and invite friends'}</button>`;
+    sheet.querySelector('[data-r=foot]').innerHTML = isPrivate() ? '<button class="ll-btn ghost" data-act="public">Back to public London</button>' : '';
   };
   peers.onchange = paint;
   const open = (v) => { sheet.classList.toggle('hidden', !v); paint(); };
   pill.onclick = () => open(sheet.classList.contains('hidden'));
-  globalThis.__liveOpen = () => open(true);     // the phone's Friends app
+  globalThis.__liveOpen = () => open(true);
+  globalThis.__liveInvite = () => invite();     // the phone's Friends app
   async function go(code) {
     code = cleanCode(code) || PUBLIC;
     try { localStorage.setItem('ll-city', code); } catch {}
     history.replaceState(null, '', location.pathname + (code === PUBLIC ? '' : '?city=' + code) + location.hash);
     if (!await peers.join(code)) toast('Could not reach Live London. Check your connection.', 4000);
+    peers.remix();      // the room card and player list show the new city
     paint();
   }
   async function invite() {
@@ -64,11 +72,19 @@ export async function startLive({ net, auth, toast, social, life, city }) {
     if (a === 'invite') invite();
     if (a === 'public') go(PUBLIC);
   });
-  sheet.addEventListener('submit', (e) => { e.preventDefault(); const v = cleanCode(e.target.querySelector('input').value); if (v.length === 5 || v === PUBLIC) go(v); else toast('City codes are 5 letters', 2500); });
+  sheet.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = e.target.querySelector('input'), v = cleanCode(input.value);
+    if (v.length === 5 || v === PUBLIC) { input.value = ''; input.blur(); toast(v === PUBLIC ? 'Back in public London' : `Joining city ${v}…`, 2500); go(v); }
+    else toast('City codes are 5 letters', 2500);
+  });
+  // codes are letters only: tidy what's typed (spaces, lower case, numbers) as it goes in
+  sheet.addEventListener('input', (e) => { if (e.target.matches('.ll-join input')) e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); });
+  // the game's keys (WASD, E, M...) mustn't fire while typing a code
+  sheet.addEventListener('keydown', (e) => e.stopPropagation());
 
   await auth.ensureSession();
   await go(city || PUBLIC);
   setInterval(paint, 4000);
-  globalThis.__live = peers;
   return peers;
 }

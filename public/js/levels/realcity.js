@@ -214,9 +214,11 @@ export class CityDrive extends Level {
       if (!inTile(s.x, s.z)) continue;
       for (const a of s.arms) {
         const ax = Math.sin(a.a), az = Math.cos(a.a), dx = -ax, dz = -az;          // traffic on this arm drives towards the junction along (dx, dz)
-        const back = Math.max(6, ...s.arms.map(o => o.w / 2)) + 1.5, side = a.w / 2 + 0.5;
-        const x = s.x + ax * back + dz * side, z = s.z + az * back - dx * side;
-        arms.push({ s, x, z, dx, dz, ry: Math.atan2(ax, az) });
+        const back = Math.max(6, ...s.arms.map(o => o.w / 2)) + 1.5;
+        // on the kerb at the left of the arm; step out further if that's still on a road (wide or dual roads), else leave it out
+        let x = 0, z = 0, ok = false;
+        for (let side = a.w / 2 + 0.8; side < a.w / 2 + 9 && !ok; side += 1) { x = s.x + ax * back + dz * side; z = s.z + az * back - dx * side; ok = !map.onRoad(x, z, 0.3); }
+        if (ok) arms.push({ s, x, z, dx, dz, ry: Math.atan2(ax, az) });
       }
     }
     if (arms.length) {
@@ -234,7 +236,7 @@ export class CityDrive extends Level {
       for (const A of arms) addBox({ x: A.x, z: A.z, hx: 0.12, hz: 0.12, ry: 0, top: null });
       t.sig = { arms, lamps };
     }
-    const cs = cams().filter(c => inTile(c.px, c.pz));
+    const cs = cams().filter(c => inTile(c.px, c.pz) && !map.onRoad(c.px, c.pz, 0.3));
     if (cs.length) {
       PROPS.camPole ||= [new THREE.CylinderGeometry(0.09, 0.11, 3, 6).translate(0, 1.5, 0), new THREE.MeshStandardMaterial({ color: '#4a4f55', metalness: 0.4 })];
       PROPS.camBox ||= [new THREE.BoxGeometry(0.5, 0.55, 0.8).translate(0, 3.2, 0), new THREE.MeshStandardMaterial({ color: '#f4c20d', roughness: 0.5 })];

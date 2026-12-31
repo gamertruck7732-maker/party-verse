@@ -56,6 +56,23 @@ export function meshTile(T) {
   const quarterOf = (x, z) => '@' + ((x >= TILE / 2 ? 1 : 0) + (z >= TILE / 2 ? 2 : 0));
   const quarterPts = (p) => { const n = p.length / 2, i = 2 * Math.floor(n / 2); return quarterOf(p[i], p[i + 1]); };
   const boxes = [], trees = [], lamps = [], postboxes = [], shelters = [];
+  // where the carriageways are, on a 1.5 m grid, so nothing (lamps, trees, post boxes, bus stops) ends up standing in a road
+  const G = 1.5, GN = Math.ceil(TILE / G) + 1, carriage = new Uint8Array(GN * GN);
+  for (const r of T.roads) {
+    if (!r.drive) continue;
+    const h = (r.w || 6) / 2 + 0.5;
+    for (let i = 0; i + 3 < r.pts.length; i += 2) {
+      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - h) / G)), i1 = Math.min(GN - 1, Math.floor((Math.max(ax, bx) + h) / G));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - h) / G)), j1 = Math.min(GN - 1, Math.floor((Math.max(az, bz) + h) / G));
+      for (let j = j0; j <= j1; j++) for (let k = i0; k <= i1; k++) {
+        const x = (k + 0.5) * G, z = (j + 0.5) * G, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < h) carriage[j * GN + k] = 1;
+      }
+    }
+  }
+  const onRoad = (x, z) => { const k = Math.floor(x / G), j = Math.floor(z / G); return k >= 0 && j >= 0 && k < GN && j < GN && carriage[j * GN + k] === 1; };
+  const keep = (arr, stride) => { const out = []; for (let i = 0; i < arr.length; i += stride) if (!onRoad(arr[i], arr[i + 1])) for (let k = 0; k < stride; k++) out.push(arr[i + k]); return out; };
   const R = rnd(T.tx * 73856093 ^ T.ty * 19349663);
   const cx = T.x0 + TILE / 2, cz = T.z0 + TILE / 2, dist = Math.hypot(cx, cz);
 
@@ -263,5 +280,7 @@ export function meshTile(T) {
   }
 
   const buckets = {}; for (const [k, b] of Object.entries(B)) { const o = b.out(); if (o) buckets[k] = o; }
-  return { buckets, boxes: new Float32Array(boxes), trees: new Float32Array(trees), lamps: new Float32Array(lamps), postboxes: new Float32Array(postboxes), shelters: new Float32Array(shelters), urban };
+  // drop anything that landed on a carriageway (trees' collision boxes are the ones with a top of 99)
+  const bx = []; for (let i = 0; i < boxes.length; i += 6) if (boxes[i + 5] !== 99 || !onRoad(boxes[i], boxes[i + 1])) for (let k = 0; k < 6; k++) bx.push(boxes[i + k]);
+  return { buckets, boxes: new Float32Array(bx), trees: new Float32Array(keep(trees, 3)), lamps: new Float32Array(keep(lamps, 3)), postboxes: new Float32Array(keep(postboxes, 2)), shelters: new Float32Array(keep(shelters, 2)), urban };
 }

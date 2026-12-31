@@ -172,6 +172,21 @@ export class RealMap {
     }
     return best;
   }
+  // is (x, z) on a carriageway (within half its width, plus pad)?
+  onRoad(x, z, pad = 0.4) {
+    const [tx, ty] = this.tof(x, z);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const t = this.tiles.get(tileKey(tx + i, ty + j)); if (!t) continue;
+      for (const ei of t.edges) {
+        const e = this.edges[ei]; if (e.dead || !e.drive) continue;
+        const A = this.nodes[e.a], B = this.nodes[e.b], h = (e.road.w || 6) / 2 + pad;
+        if (Math.min(A.x, B.x) - h > x || Math.max(A.x, B.x) + h < x || Math.min(A.z, B.z) - h > z || Math.max(A.z, B.z) + h < z) continue;
+        const dx = B.x - A.x, dz = B.z - A.z, L2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - A.x) * dx + (z - A.z) * dz) / L2));
+        if (Math.hypot(A.x + dx * u - x, A.z + dz * u - z) < h) return true;
+      }
+    }
+    return false;
+  }
   speedLimit(x, z) { const r = this.roadNear(x, z, 25); return r ? limitFor(r.cls, x, z, r.e.ramp) : null; }
 
   // ---------- places ----------

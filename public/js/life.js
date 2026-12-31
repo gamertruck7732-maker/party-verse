@@ -701,9 +701,58 @@ export class Life {
     this.show('lfTow', flat && !this.towDismissed);
     if (Math.random() < dt * 0.2) LS.set('pv-battery', this.battery);
   }
+  // floating signs over the shops, cafés, pubs and stations near you, and a door marker on the nearest building
+  // you can walk into, so places are easy to find (4x a second)
+  signs(P) {
+    const scene = this.world.scene;
+    if (!this.signPool) {
+      this.signPool = []; this.signTex = new Map();
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 32), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.85, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.visible = false; scene.add(ring); this.doorRing = ring;
+    }
+    const tex = (pl) => {
+      const key = pl.icon + pl.name; let t = this.signTex.get(key); if (t) return t;
+      const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
+      g.font = '600 46px system-ui, sans-serif'; const name = pl.name.length > 22 ? pl.name.slice(0, 21) + '…' : pl.name;
+      const w = Math.min(500, 120 + g.measureText(name).width);
+      g.fillStyle = 'rgba(12,16,30,.86)'; g.beginPath(); g.roundRect((512 - w) / 2, 14, w, 92, 46); g.fill();
+      g.font = '54px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(pl.icon || '📍', (512 - w) / 2 + 22, 62);
+      g.font = '600 46px system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(name, (512 - w) / 2 + 92, 63);
+      t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      if (this.signTex.size > 120) { for (const v of this.signTex.values()) v.dispose(); this.signTex.clear(); }
+      this.signTex.set(key, t); return t;
+    };
+    const hide = this.inside || this.remote || (!this.onFoot && (this.drive.car.y || 0) > 6);
+    const list = hide ? [] : C.placesNear(P.x, P.z, null, 14, 1).filter(p => p.dist < (this.onFoot ? 110 : 170) && p.kind !== 'charger' && p.name);
+    while (this.signPool.length < list.length) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: true }));
+      sp.center.set(0.5, 0); sp.renderOrder = 5; scene.add(sp); this.signPool.push(sp);
+    }
+    this.signPool.forEach((sp, i) => {
+      const pl = list[i]; sp.visible = !!pl; if (!pl) return;
+      const m = sp.material, t = tex(pl); if (m.map !== t) { m.map = t; m.needsUpdate = true; }
+      const k = pl.dist < 25 ? 1 : 1 + (pl.dist - 25) / 60;            // a little bigger further away so the name stays readable
+      const f = this.front(pl);
+      sp.scale.set(4.6 * k, 1.15 * k, 1); sp.position.set(f.x, 2.9 + (i % 3) * 0.15, f.z);
+      m.opacity = Math.min(1, 1.6 - pl.dist / 120);
+    });
+    // the door of the building you'd walk into
+    const bd = this.onFoot && !hide ? C.buildingDoorNear(P.x, P.z, 14) : null;
+    const target = this.near && this.near.x != null ? this.near : bd;
+    this.doorRing.visible = !!target && !hide;
+    if (target) { const f = target.kind === 'building' || target.kind === 'home' ? target : this.front(target); this.doorRing.position.set(f.x, 0.12, f.z); }
+  }
+  // a point on the pavement just outside a place's front door (map points sit inside the building)
+  front(pl) {
+    if (pl.side == null || !C.kerbOf) return pl;
+    const k = C.kerbOf(pl), dx = k.x - pl.x, dz = k.z - pl.z, d = Math.hypot(dx, dz) || 1;
+    const out = Math.max(0, d - 2.2);              // 2.2 m back from the kerb, on the pavement
+    return { x: pl.x + dx / d * out, z: pl.z + dz / d * out };
+  }
   // 4x a second: where am I, what's near, job stops
   slow(P) {
     this.sentryTick();
+    try { this.signs(P); } catch (e) { if (!this.signErr) { this.signErr = 1; console.warn('signs', e); } }
     if (this.summon) this.paintSummon();
     const L = C.locate(P.x, P.z);
     this.$('lfStreet').textContent = L.park || (L.ref && !L.street.startsWith(L.ref) ? `${L.street} · ${L.ref}` : L.street); this.$('lfArea').textContent = L.district;
@@ -739,7 +788,7 @@ export class Life {
       const h = this.home; cands.push({ ...h, kind: 'home', icon: '🏠', name: 'Your home', label: h.address, dist: Math.hypot(h.x - P.x, h.z - P.z) });
       for (const t of C.TUBE_PLACES) if (Math.abs(t.x - P.x) < 12 && Math.abs(t.z - P.z) < 12) cands.push(t);
       if (this.onFoot) {
-        const bd = C.buildingDoorNear(P.x, P.z, 4.5); if (bd) cands.push(bd);
+        const bd = C.buildingDoorNear(P.x, P.z, 6); if (bd) cands.push(bd);
         // a friend's front door (anyone in your session whose home this is)
         const hd = C.houseDoorNear(P.x, P.z, 3.5);
         if (hd && hd.id !== h.id) { const who = (this.players?.() || []).find(q => q.home === hd.id && !q.detached); if (who) cands.push({ ...hd, kind: 'friendhome', owner: who.id, who: who.name, friend: who.friend, icon: '🏡', name: `${who.name}'s house`, label: hd.address }); }

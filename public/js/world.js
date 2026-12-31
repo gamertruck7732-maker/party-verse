@@ -118,11 +118,12 @@ export class World {
   // Graphics quality: 'auto' | 'ultra' | 'high' | 'balanced' | 'saver'
   setQuality(q) {
     if (q === 'low') q = 'saver';
-    const key = q === 'auto' || !PRESETS[q] ? (this.mobile ? 'balanced' : 'high') : q;
+    const key = q === 'auto' || !PRESETS[q] ? (this.autoKey || (this.mobile ? 'balanced' : 'high')) : q;
     const P = this.preset = PRESETS[key];
     this.quality = q; this.qualityKey = key;
     const dpr = devicePixelRatio || 1;
-    this.renderer.setPixelRatio(key === 'saver' ? Math.min(1, dpr * 0.85) : Math.min(dpr, P.pr));
+    const scale = q === 'auto' ? (this.prScale || 1) : 1;      // Auto also lowers the resolution a little when frames are slow
+    this.renderer.setPixelRatio((key === 'saver' ? Math.min(1, dpr * 0.85) : Math.min(dpr, P.pr)) * scale);
     this.renderer.setSize(innerWidth, innerHeight);
     // shadows
     this.sun.castShadow = P.shadow > 0;
@@ -135,7 +136,7 @@ export class World {
     }
     this.renderer.shadowMap.needsUpdate = true;
     this.clouds.visible = P.clouds && !this.cityMode;
-    if (this.cityMode) { const F = { ultra: [150, 740], high: [130, 615], balanced: [100, 480], saver: [60, 345] }[key]; this.scene.fog.near = F[0]; this.scene.fog.far = F[1]; }
+    if (this.cityMode) { const F = { ultra: [150, 740], high: [130, 615], balanced: this.mobile ? [85, 400] : [100, 480], saver: [60, 320] }[key]; this.scene.fog.near = F[0]; this.scene.fog.far = F[1]; }
     else { this.scene.fog.near = key === 'saver' ? 60 : 90; this.scene.fog.far = key === 'saver' ? 220 : key === 'ultra' ? 420 : 320; }
     // reflections from the sky
     this.useEnv = P.env; this.refreshEnv();
@@ -225,7 +226,30 @@ export class World {
       if (c.position.x > 320) c.position.x = -320;
     }
   }
+  // Auto graphics: watch how fast frames really are and step down when the device can't keep up —
+  // first a slightly lower resolution, then a lower preset (High → Balanced → Battery saver). Never steps back up a preset.
+  adapt(now = performance.now()) {
+    if (this.quality !== 'auto') return;
+    const dt = now - (this.lastR || now); this.lastR = now;
+    if (dt <= 0 || dt > 400) return;                         // the tab was hidden or a big load just happened
+    this.ft = this.ft ? this.ft * 0.94 + dt * 0.06 : dt;
+    this.adaptT = (this.adaptT || 0) + dt; if (this.adaptT < 2500 || (this.adaptGrace || 0) > now) return; this.adaptT = 0;
+    const target = this.frameGap ? 30 : 60, fps = 1000 / this.ft, s = this.prScale || 1;
+    const settle = () => { this.adaptGrace = now + 3000; this.ft = 0; };
+    if (fps < target * 0.68) {
+      if (s > 0.78) { this.prScale = +(s - 0.1).toFixed(2); this.applyScale(); }
+      else if (this.qualityKey !== 'saver') { this.autoKey = this.qualityKey === 'ultra' || this.qualityKey === 'high' ? 'balanced' : 'saver'; this.prScale = 0.88; this.setQuality('auto'); console.info('[graphics] auto ->', this.autoKey); }
+      settle();
+    } else if (fps > target * 0.95 && s < 1) { this.prScale = Math.min(1, +(s + 0.08).toFixed(2)); this.applyScale(); settle(); }
+  }
+  applyScale() {   // just the resolution: cheap, no rebuilding of effects
+    const P = this.preset, dpr = devicePixelRatio || 1;
+    this.renderer.setPixelRatio((this.qualityKey === 'saver' ? Math.min(1, dpr * 0.85) : Math.min(dpr, P.pr)) * (this.prScale || 1));
+    this.renderer.setSize(innerWidth, innerHeight);
+    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(innerWidth, innerHeight); }
+  }
   render() {
+    this.adapt();
     if (this.beforeRender) this.beforeRender();
     if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
     if (this.extraViews) this.extraViews();

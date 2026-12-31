@@ -30,7 +30,18 @@ export class Friends {
   }
   save() {
     try { localStorage.setItem('ll-friends', JSON.stringify(this.list)); } catch {}
+    // signed-in players keep their friends on every device (their own private row in ll_profiles)
+    const cloud = globalThis.__llCloud, uid = this.auth.user?.$id;
+    if (cloud && uid) { clearTimeout(this.saveT); this.saveT = setTimeout(() => cloud.put(uid, { friends: JSON.stringify(this.list) }).catch(() => {}), 1500); }
     this.onchange?.();
+  }
+  async load() {
+    const cloud = globalThis.__llCloud, uid = this.auth.user?.$id; if (!cloud || !uid) return;
+    try {
+      const row = await cloud.get(uid), theirs = JSON.parse(row?.friends || '[]');
+      let added = false; for (const f of theirs) if (f?.code && !this.has(f.code)) { this.list.push({ code: f.code, name: f.name || '' }); added = true; }
+      if (added || theirs.length !== this.list.length) this.save();
+    } catch {}
   }
   has(code) { return this.list.some(f => f.code === code); }
   isFriendName(name) { return this.list.some(f => (this.seen.get(f.code)?.name || f.name) === name); }
@@ -83,6 +94,7 @@ export class Friends {
   }
   start() {
     if (this.started) return; this.started = true;
+    this.load().then(() => this.poll());
     this.here(); this.poll();
     let n = 0;
     const loop = () => { n++; if (!document.hidden) { this.poll(); if (n % 3 === 0) this.here(); } this.timer = setTimeout(loop, 15000); };

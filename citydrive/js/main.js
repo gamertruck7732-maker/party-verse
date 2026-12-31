@@ -1525,14 +1525,14 @@ $('parPin').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key 
 $('parSave').onclick = () => social.saveParental();
 // navigation
 const setNav = (id) => document.querySelectorAll('.rail button').forEach(b => b.classList.toggle('on', b.id === id));
-const openFriends = () => {
+const openFriends = () => { if (globalThis.__liveOpen) return globalThis.__liveOpen();   // Live London: its own friends
   const sheet = innerWidth <= 980 || innerHeight <= 520 || G.mode !== 'menu';
   if (sheet) document.body.classList.add('show-friends');
   else { $('friendsPanel').animate([{ boxShadow: '0 0 0 3px rgba(91,140,255,.8)' }, { boxShadow: '0 0 0 0 rgba(91,140,255,0)' }], 700); $('frAddIn').focus(); }
   setNav('navFriends');
 };
 $('navFriends').onclick = openFriends;
-$('btnFriendsRoom').onclick = openFriends;
+$('btnFriendsRoom').onclick = () => globalThis.__liveOpen ? globalThis.__liveOpen() : openFriends();   // Live London has its own friends
 $('navHome').onclick = () => { document.body.classList.remove('show-friends'); setNav('navHome'); $('dash').scrollTo({ top: 0, behavior: 'smooth' }); };
 $('frClose').onclick = () => { document.body.classList.remove('show-friends'); setNav('navHome'); };
 
